@@ -322,6 +322,8 @@ async function firstSurfaces(
 		});
 		await page.goto(url, { waitUntil: 'commit' });
 		await settled(page);
+		// A page with nothing left to fetch can finish loading before its first frame.
+		await page.waitForFunction(() => window.bootSurfaces.length > 0);
 		return await page.evaluate(() => window.bootSurfaces);
 	} finally {
 		await context.close();

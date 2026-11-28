@@ -37,8 +37,12 @@ export async function testReaderHome(browser: Browser, base: string) {
 		};
 		return { readme: () => only(readme, listing), listing: () => only(listing, readme) };
 	};
-	// What the home shows in each frame of a document, from its first one.
-	const painted = (page: Page) => page.evaluate(() => Reflect.get(window, 'homeViews'));
+	// What the home shows in each frame of a document, from its first one. A page
+	// with nothing left to fetch can finish loading before that frame.
+	const painted = async (page: Page) => {
+		await page.waitForFunction(() => Reflect.get(window, 'homeViews').length > 0);
+		return page.evaluate(() => Reflect.get(window, 'homeViews'));
+	};
 	const arrivals: [BrowserContextOptions, string][] = [
 		[{ javaScriptEnabled: false }, '/'],
 		[{ hasTouch: true, viewport: { width: 390, height: 844 } }, '/'],
