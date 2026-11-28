@@ -31,9 +31,12 @@ files. Direct links to legacy tag pages still open the corresponding buffers.
 The Apache-style reader uses ordinary HTML indexes of the same workspace paths,
 with parent links, file sizes, modification times and the public-domain Apache
 directory icons. Published files and image previews have the same address in
-both modes. Add `?mode=apache` to read the static version, or use `:Apache` in
-Neovim. Removing the mode parameter restores the default on capable browsers. No
-browser preference is saved. `:Directory` opens the containing folder.
+both modes. The homepage opens `README.md` in the reader as well. The listing of
+the home is the same page at `/#directory=`, where parent links and `:Directory`
+lead, and a style rule shows it without JavaScript. Add `?mode=apache` to read
+the static version, or use `:Apache` in Neovim. Removing the mode parameter
+restores the default on capable browsers. No browser preference is saved.
+`:Directory` opens the containing folder.
 
 Devices whose primary pointer is coarse and cannot hover default to the reader
 in either orientation. Save-Data and 2G connections also default to HTML. The
@@ -53,7 +56,10 @@ document can tell that a bookmarked file is private, so on a device that
 defaults to the reader such a bookmark still paints the reader first. Under the
 page's Content Security Policy, a browser requests nothing ahead of a script
 that it waits for. The style sheet and the entry module therefore come before
-that script in the head, and all three load together.
+that script in the head, and all three load together. In the reader, the script
+also notes when the address names the home's listing. A browser applies a
+fragment only once the page has parsed, which follows the first paint, and the
+skip link replaces it.
 
 The local CRT transcript types and submits `$ ssh guest@aymericbeaumet.com`. The
 same SSH command handles an interactive login. Both the opening prompt and the

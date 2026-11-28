@@ -2,10 +2,10 @@
   <article class="content-page">
     <header><h1>File not found</h1></header>
     <div class="reader-content">
-      <p>This file is missing or has moved. Browse <a href="{{ partial "apache-url.html" site.Home.RelPermalink }}">~aymeric/</a> or open a folder.</p>
+      <p>This file is missing or has moved. Browse <a href="{{ partial "directory-url.html" site.Home }}">~aymeric/</a> or open a folder.</p>
       <ul>
         {{ range site.Sections }}
-          <li><a href="{{ partial "apache-url.html" .RelPermalink }}">{{ strings.TrimPrefix "/" .RelPermalink }}</a></li>
+          <li><a href="{{ partial "directory-url.html" . }}">{{ strings.TrimPrefix "/" .RelPermalink }}</a></li>
         {{ end }}
       </ul>
     </div>

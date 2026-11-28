@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import type { Browser, Page } from 'playwright';
+import type { Browser, BrowserContextOptions, Locator, Page } from 'playwright';
 import { gridPoint } from './grid-point.mts';
 import { captureWorker, nativeAssertions } from './test-markdown.mts';
 
@@ -13,7 +13,8 @@ const image =
 function editorFile(page: Page, path: string) {
 	return page.waitForFunction(
 		(expected) =>
-			document.body.matches('.editing') &&
+			// A tab that has only committed waits for the head script without a body.
+			document.body?.matches('.editing') &&
 			document.body.dataset.activeFile === expected &&
 			!!document.querySelector('.nvim-grid textarea'),
 		path,
@@ -21,7 +22,127 @@ function editorFile(page: Page, path: string) {
 	);
 }
 
+// The home opens README.md in the reader as it does in the editor, and a
+// fragment names its listing. A style rule shows either view without a script.
+// With one, the listing is there from the first frame and outlasts the skip link.
+export async function testReaderHome(browser: Browser, base: string) {
+	const listed = (url: URL) =>
+		url.pathname === '/' && url.searchParams.get('mode') === 'apache' && url.hash === '#directory=';
+	const views = (page: Page) => {
+		const readme = page.getByRole('heading', { name: /Aymeric Beaumet$/, level: 1 });
+		const listing = page.getByRole('heading', { name: 'Index of ~aymeric/', exact: true });
+		const only = async (shown: Locator, hidden: Locator) => {
+			await shown.waitFor();
+			assert.equal(await hidden.count(), 0);
+		};
+		return { readme: () => only(readme, listing), listing: () => only(listing, readme) };
+	};
+	// What the home shows in each frame of a document, from its first one.
+	const painted = (page: Page) => page.evaluate(() => Reflect.get(window, 'homeViews'));
+	const arrivals: [BrowserContextOptions, string][] = [
+		[{ javaScriptEnabled: false }, '/'],
+		[{ hasTouch: true, viewport: { width: 390, height: 844 } }, '/'],
+		[{}, '/?mode=apache'],
+	];
+	for (const [options, address] of arrivals) {
+		const scripted = options.javaScriptEnabled !== false;
+		const context = await browser.newContext({ ...options, serviceWorkers: 'block' });
+		try {
+			const page = await context.newPage();
+			await page.addInitScript(() => {
+				const seen: string[] = [];
+				Reflect.set(window, 'homeViews', seen);
+				const shown = (element: Element | null) =>
+					!!element && getComputedStyle(element).display !== 'none';
+				const sample = () => {
+					const readme = document.querySelector('.content-page');
+					if (readme) {
+						const listing = shown(document.querySelector('.directory-index'));
+						const view = [listing && 'listing', shown(readme) && 'readme']
+							.filter(Boolean)
+							.join('+');
+						if (seen.at(-1) !== view) seen.push(view);
+					}
+					requestAnimationFrame(sample);
+				};
+				requestAnimationFrame(sample);
+			});
+			// A browser reads the fragment once the page has parsed, which waits for
+			// this script. The first frame must not wait for it to show the listing.
+			await context.route(/\/js\/entry\.[a-f\d]+\.js$/, async (route) => {
+				await new Promise((resolve) => setTimeout(resolve, 250));
+				await route.continue();
+			});
+			const shows = views(page);
+			const up = page.locator('#reader .workspace-path a[rel=up]');
+			await page.goto(base + address);
+			await shows.readme();
+			assert.equal(page.url(), base + address);
+			if (scripted) assert.deepEqual(await painted(page), ['readme']);
+			await up.click();
+			await page.waitForURL(listed);
+			await shows.listing();
+			if (scripted) {
+				// The skip link takes the fragment and leaves the listing in place.
+				await page.locator('.skip').focus();
+				await page.keyboard.press('Enter');
+				await page.waitForURL((url) => url.hash === '#reader');
+				await shows.listing();
+				await page.goBack();
+				await page.waitForURL(listed);
+				await shows.listing();
+			}
+			await page.goBack();
+			await shows.readme();
+			await page.goForward();
+			await shows.listing();
+			// The file keeps its own address, whose folder is the same listing.
+			await page.getByRole('link', { name: 'README.md', exact: true }).click();
+			await page.waitForURL((url) => url.pathname.replace(/\/$/, '') === '/README.md');
+			await shows.readme();
+			await up.click();
+			await page.waitForURL(listed);
+			await shows.listing();
+			if (scripted) assert.deepEqual(await painted(page), ['listing']);
+			await page.goto(base + '/notes/?mode=apache');
+			await page.getByRole('link', { name: 'Parent Directory' }).click();
+			await page.waitForURL(listed);
+			await shows.listing();
+			if (scripted) assert.deepEqual(await painted(page), ['listing']);
+		} finally {
+			await context.close();
+		}
+	}
+
+	const context = await browser.newContext({
+		viewport: { width: 1390, height: 950 },
+		reducedMotion: 'reduce',
+		serviceWorkers: 'block',
+	});
+	try {
+		const page = await context.newPage();
+		const shows = views(page);
+		const run = async (command: string) => {
+			await page.goto(base + '/');
+			await editorFile(page, 'README.md');
+			await page.locator('.nvim-grid textarea').focus();
+			await page.keyboard.insertText(command);
+			await page.keyboard.press('Enter');
+		};
+		// The editor leaves the home for the same file, or for the folder that holds it.
+		await run(':Apache');
+		await page.waitForURL(base + '/?mode=apache');
+		await shows.readme();
+		await run(':Directory');
+		await page.waitForURL(listed);
+		await shows.listing();
+	} finally {
+		await context.close();
+	}
+}
+
 export async function testNavigation(browser: Browser, base: string) {
+	await testReaderHome(browser, base);
 	const context = await browser.newContext({
 		viewport: { width: 1390, height: 950 },
 		reducedMotion: 'reduce',
@@ -279,7 +400,7 @@ export async function testNavigation(browser: Browser, base: string) {
 		assert.equal(runtimeRequests, 0);
 		await page.goto(base + articleRoute);
 		await editorFile(page, article);
-		await page.goto(base + '/?mode=apache');
+		await page.goto(base + '/?mode=apache#directory=');
 		await page.getByRole('link', { name: 'README.md', exact: true }).click();
 		await page.waitForURL(
 			(url) => url.searchParams.get('mode') === 'apache' && url.pathname === '/README.md',
@@ -362,7 +483,7 @@ export async function testNavigation(browser: Browser, base: string) {
 		}
 		assert.deepEqual(errors, []);
 		console.log(
-			'Mouse links, separate tabs, explorer actions and network-independent editor history passed.',
+			'The home in the reader, mouse links, separate tabs, explorer actions and network-independent editor history passed.',
 		);
 	} finally {
 		release();

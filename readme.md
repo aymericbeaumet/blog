@@ -1,15 +1,15 @@
 # Aymeric Beaumet · Personal workspace
 
 On desktop, the homepage opens `README.md` in a real Neovim 0.12 WebAssembly
-instance. Phones and touch-first tablets open a lightweight HTML directory. Add
-`?mode=neovim` to use the editor on a supported touch device. The desktop split
-shows nvim-tree alongside the active document. Select a file with the mouse or
-open Telescope with **⌘K** (**Ctrl+K** on Linux and Windows), where moving over
-a result previews it and a click opens it. On a small screen, the tree opens
-above the document. Click `~aymeric/` in the status line to toggle it.
-Right-click an entry for its link, path and source, or a document for its links
-and sections. Shift-click, Command-click or a middle click opens an entry or a
-link in another tab.
+instance. Phones and touch-first tablets open it in a lightweight HTML
+directory. Add `?mode=neovim` to use the editor on a supported touch device. The
+desktop split shows nvim-tree alongside the active document. Select a file with
+the mouse or open Telescope with **⌘K** (**Ctrl+K** on Linux and Windows), where
+moving over a result previews it and a click opens it. On a small screen, the
+tree opens above the document. Click `~aymeric/` in the status line to toggle
+it. Right-click an entry for its link, path and source, or a document for its
+links and sections. Shift-click, Command-click or a middle click opens an entry
+or a link in another tab.
 
 Markdown is highlighted and concealed by vim-markdown. Inline images use
 image.nvim with a browser display backend. To create a private file, use

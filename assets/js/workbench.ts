@@ -317,8 +317,10 @@ function chooseDirectory(containing: boolean) {
 		const parts = active.split('/').filter(Boolean);
 		if (!active.endsWith('/')) parts.pop();
 		const parent = nearestDirectory(parts.join('/'));
-		target.pathname = parent?.path === 'README.md' ? '/' : parent?.url || '/';
-		target.hash = '';
+		const home = !parent || parent.path === 'README.md';
+		target.pathname = home ? '/' : parent.url;
+		// The home opens its README in both modes. This fragment names its listing.
+		target.hash = home ? 'directory=' : '';
 	}
 	target.searchParams.set('mode', 'apache');
 	location.assign(target);

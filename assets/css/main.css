@@ -196,18 +196,25 @@ body.editing {
 	padding-right: 0;
 	text-align: right;
 }
-#readme,
+/* The home opens its README, as the editor does. Only its listing has an id.
+   It takes the README's place when the address names it, as a target or through
+   the head script's class. */
+.directory-index[id]:not(:target, .listing *),
+.directory-index[id]:is(:target, .listing *) ~ .content-page {
+	display: none;
+}
+/* The listing then opens at the top of the page, above the reader's padding. */
+.directory-index[id] {
+	scroll-margin-top: 2.5rem;
+}
 .asset-preview {
 	display: none;
 }
-#readme:target,
-#readme:has(:target),
 .asset-preview:target,
 .asset-preview.current {
 	display: block;
 }
-#reader:has(#readme:target, #readme :target, .asset-preview:target, .asset-preview.current)
-	.directory-index {
+#reader:has(.asset-preview:target, .asset-preview.current) .directory-index {
 	display: none;
 }
 .asset-preview {

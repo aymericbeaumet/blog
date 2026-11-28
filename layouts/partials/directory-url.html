@@ -1,0 +1,5 @@
+{{- /* The home opens its README in both modes. A fragment names its listing,
+       as it names a directory in the editor. */ -}}
+{{- $url := .RelPermalink -}}
+{{- if .IsHome }}{{ $url = printf "%s#directory=" $url }}{{ end -}}
+{{- return (partial "apache-url.html" $url) -}}

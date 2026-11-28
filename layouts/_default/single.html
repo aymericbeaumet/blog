@@ -1,6 +1,6 @@
 {{ define "main" }}
   <article class="content-page">
-    <p class="workspace-path">{{ with .Parent }}<a href="{{ partial "apache-url.html" .RelPermalink }}" rel="up">~aymeric{{ .RelPermalink }}</a>{{ end }}{{ path.Base .File.Path }}</p>
+    <p class="workspace-path">{{ with .Parent }}<a href="{{ partial "directory-url.html" . }}" rel="up">~aymeric{{ .RelPermalink }}</a>{{ end }}{{ path.Base .File.Path }}</p>
     <header>
       <h1>{{ if .Draft }}[Draft] {{ end }}{{ .Title }}</h1>
       <ul class="reader-info">

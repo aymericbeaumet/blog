@@ -45,13 +45,13 @@
     {{- end -}}
   {{- end -}}
 {{- end -}}
-<section class="directory-index">
+<section class="directory-index"{{ if $root }} id="directory="{{ end }}>
   <h1>Index of ~aymeric{{ .RelPermalink }}</h1>
   <table>
     <thead><tr><th scope="col">Name</th><th scope="col">Last modified</th><th scope="col">Size</th></tr></thead>
     <tbody>
       {{- with .Parent }}
-        <tr><td class="file-icon icon-back"><a href="{{ partial "apache-url.html" .RelPermalink }}" rel="up">Parent Directory</a></td><td></td><td>–</td></tr>
+        <tr><td class="file-icon icon-back"><a href="{{ partial "directory-url.html" . }}" rel="up">Parent Directory</a></td><td></td><td>–</td></tr>
       {{- end }}
       {{- range $rows }}
         <tr>
@@ -71,7 +71,7 @@
 </section>
 {{- range $previews }}
   <figure id="file={{ .path }}" class="asset-preview">
-    <figcaption><a href="{{ partial "apache-url.html" $.RelPermalink }}" rel="up">~aymeric/assets/</a>{{ path.Base .path }}</figcaption>
+    <figcaption><a href="{{ partial "directory-url.html" $ }}" rel="up">~aymeric/assets/</a>{{ path.Base .path }}</figcaption>
     <p><img src="{{ .previewUrl }}" width="{{ .width }}" height="{{ .height }}" alt="{{ path.Base .path }}" loading="lazy"></p>
     <a href="{{ .url }}?raw=1" target="_blank" rel="noopener noreferrer">Open original file</a>
   </figure>

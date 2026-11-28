@@ -137,7 +137,7 @@ async function testStartup(
 			});
 			await page.keyboard.press('Escape');
 			await loading.waitFor({ state: 'hidden', timeout: 1000 });
-			assert.ok(await page.locator('#reader a[href]').first().isVisible());
+			assert.ok(await page.locator('#reader a[href]:visible').first().isVisible());
 		} else if (slow) {
 			// A fast catalog and elapsed typing/handshake timers cannot substitute for a running editor.
 			await page.waitForFunction(() => performance.now() - window.bootPhases.connecting > 1300);
@@ -146,7 +146,7 @@ async function testStartup(
 			assert.equal(await loading.locator('#nvim-command').textContent(), '');
 			assert.equal(await page.locator('body.editing').count(), 0);
 			await loading.waitFor({ state: 'hidden' });
-			assert.ok(await page.locator('#reader a[href]').first().isVisible());
+			assert.ok(await page.locator('#reader a[href]:visible').first().isVisible());
 			assert.ok(await page.evaluate(() => window.bootPhases.closed < 3000));
 			assert.equal(await page.locator('body.editing').count(), 0);
 		}
@@ -342,7 +342,7 @@ async function testFirstSurface(browser: Browser, base: string) {
 	surfaces = await firstSurfaces(browser, base + '/', { reducedMotion: 'reduce' }, expectEditor);
 	assert.deepEqual(names(surfaces), ['terminal', 'editor']);
 
-	const readable = (page: Page) => page.locator('#reader a[href]').first().waitFor();
+	const readable = (page: Page) => page.locator('#reader a[href]:visible').first().waitFor();
 	surfaces = await firstSurfaces(browser, base + '/', {}, readable, 'lost');
 	assert.deepEqual(names(surfaces), ['terminal', 'reader']);
 	assert.deepEqual(surfaces[0].slice(2), terminal);

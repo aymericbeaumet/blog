@@ -56,7 +56,7 @@ export async function testPagePolicy(browser: Browser, base: string) {
 		await editor.goto(base + '/');
 		await editor.locator('#notice').filter({ hasText: 'Neovim could not start' }).waitFor();
 		assert.equal(await editor.locator('body.editing').count(), 0);
-		assert.ok(await editor.locator('#reader a[href]').first().isVisible());
+		assert.ok(await editor.locator('#reader a[href]:visible').first().isVisible());
 		await editor.close();
 		const shell = await context.newPage();
 		await shell.route(/\/js\/shell\.[a-f\d]+\.js$/, alter);

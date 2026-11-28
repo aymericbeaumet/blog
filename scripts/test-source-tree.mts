@@ -130,6 +130,7 @@ async function testNestedDirectory() {
 		await mkdir(join(root, 'layouts/partials'), { recursive: true });
 		for (const name of [
 			'directory-index',
+			'directory-url',
 			'folder-index',
 			'workspace-url',
 			'apache-url',
@@ -169,6 +170,8 @@ async function testNestedDirectory() {
 		assert.match(await html('projects'), /href="\/projects\/example\/\?mode=apache">example\//);
 		assert.doesNotMatch(await html('projects'), /example\/notes\.md/);
 		assert.match(await html('projects/example'), /href="\/projects\/\?mode=apache" rel="up"/);
+		// The home's address opens its README, so a link to its listing names the directory.
+		assert.match(await html('projects'), /href="\/\?mode=apache#directory=" rel="up"/);
 		assert.match(
 			await html('projects/example'),
 			/href="\/projects\/example\/notes\.md\?mode=apache">notes\.md/,
