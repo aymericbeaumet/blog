@@ -19,6 +19,7 @@
 {{ $bold := resources.Get "fonts/ibm-plex-mono-latin-600-normal.woff2" | fingerprint }}
 {{ $fonts := resources.Get "css/fonts.css" | resources.ExecuteAsTemplate "css/plex.css" (dict "regular" $regular.RelPermalink "bold" $bold.RelPermalink) }}
 {{ $css := slice $fonts (resources.Get "css/main.css") | resources.Concat "css/workspace.css" | minify | fingerprint }}
+{{ $firstPaint := resources.Get "js/first-paint.ts" | js.Build (dict "format" "iife" "target" "es2022" "minify" true) | fingerprint }}
 {{ $workbench := resources.Get "js/workbench.ts" | js.Build (dict "format" "esm" "target" "es2022" "minify" true) | fingerprint }}
 {{ $entry := resources.Get "js/entry.ts" | js.Build (dict "format" "esm" "target" "es2022" "minify" true) | fingerprint }}
 {{ $isArticle := and .IsPage (or (eq .Section "notes") (eq .Section "talks")) (not (partial "folder-index.html" .)) }}
@@ -32,7 +33,7 @@
 <meta name="rating" content="General">
 <meta name="author" content="{{ $author }}">
 <meta name="publisher" content="{{ $siteTitle }}">
-{{/* The reader's page color. The workbench repaints it for the terminal. */}}
+{{/* The reader's page color. The scripts repaint it for the terminal. */}}
 <meta name="theme-color" content="#ffffff">
 <meta property="og:site_name" content="{{ $siteTitle }}">
 <meta property="og:locale" content="en_US">
@@ -61,6 +62,8 @@
 {{ $shell := resources.Get "js/shell.ts" | js.Build (dict "targetPath" "js/shell.js" "format" "esm" "target" "es2022" "minify" true) | fingerprint }}
 <meta id="nvim-assets" name="nvim-assets" content="Neovim" data-worker="{{ $worker.RelPermalink }}" data-wasm="{{ $wasm.RelPermalink }}" data-wasm-integrity="{{ $wasm.Data.Integrity }}" data-runtime="{{ $runtime.RelPermalink }}" data-runtime-integrity="{{ $runtime.Data.Integrity }}" data-module="{{ $module.RelPermalink }}" data-module-integrity="{{ $module.Data.Integrity }}" data-shell="{{ $shell.RelPermalink }}" data-shell-integrity="{{ $shell.Data.Integrity }}" data-font-regular="{{ $regular.RelPermalink }}" data-font-bold="{{ $bold.RelPermalink }}" {{ if hugo.IsProduction }}data-service-worker="{{ "sw.js" | relURL }}"{{ end }}>
 <script id="workspace-entry" type="module" src="{{ $entry.RelPermalink }}" integrity="{{ $entry.Data.Integrity }}" data-workbench="{{ $workbench.RelPermalink }}" data-integrity="{{ $workbench.Data.Integrity }}"></script>
+{{/* This script chooses the first surface, so the page waits for it before painting. Under the policy above, a browser requests nothing ahead of a script that it waits for. Keep the style sheet and the entry module before this one, so that all three load together. */}}
+<script src="{{ $firstPaint.RelPermalink }}" integrity="{{ $firstPaint.Data.Integrity }}"></script>
 
 {{ if eq .Kind "404" }}<meta name="robots" content="noindex">{{ end }}
 

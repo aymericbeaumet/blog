@@ -61,6 +61,17 @@ body.editing {
 .editing #reader {
 	visibility: hidden;
 }
+/* The head script chose Neovim before the first paint. The terminal's surface
+   covers the reader until the login or the editor draws, or the reader returns. */
+@media screen {
+	.booting body {
+		overflow: hidden;
+		background: #181a1b;
+	}
+	.booting #reader {
+		visibility: hidden;
+	}
+}
 .nvim-grid > [aria-hidden] > div > span {
 	display: inline-block;
 	position: relative;

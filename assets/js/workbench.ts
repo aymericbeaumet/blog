@@ -20,6 +20,7 @@ interface PageRecord {
 }
 import { publishedReader, selectAssetPreview } from './reader.ts';
 import { shellPath, showBoot } from './boot.ts';
+import { coverReader, paintChrome } from './mode.ts';
 import {
 	editorAssets,
 	fetchCatalog,
@@ -41,20 +42,12 @@ const importEditor = () =>
 	importModule<typeof import('../../src/nvim/index.ts')>(assets.module, assets.moduleIntegrity);
 const importShell = () =>
 	importModule<typeof import('./shell.ts')>(assets.shell, assets.shellIntegrity);
-// Browser chrome matches the surface that covers the page: the reader's own
-// color from the document, or the terminal's while it is on screen.
-const themeColor = document.querySelector<HTMLMetaElement>('meta[name=theme-color]');
-if (themeColor) {
-	const readerColor = themeColor.content;
-	const paint = () => {
-		const terminal = body.classList.contains('editing') || bootScreen.open || !shellScreen.hidden;
-		themeColor.content = terminal ? '#181a1b' : readerColor;
-	};
-	const surfaces = new MutationObserver(paint);
-	surfaces.observe(body, { attributes: true, attributeFilter: ['class'] });
-	surfaces.observe(bootScreen, { attributes: true, attributeFilter: ['open'] });
-	surfaces.observe(shellScreen, { attributes: true, attributeFilter: ['hidden'] });
-}
+// Browser chrome follows each surface that comes to cover the page.
+const surfaces = new MutationObserver(paintChrome);
+surfaces.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+surfaces.observe(body, { attributes: true, attributeFilter: ['class'] });
+surfaces.observe(bootScreen, { attributes: true, attributeFilter: ['open'] });
+surfaces.observe(shellScreen, { attributes: true, attributeFilter: ['hidden'] });
 const hashValue = (key: string) => new URLSearchParams(location.hash.slice(1)).get(key);
 const localFile = () => hashValue('file');
 // A visitor's own file has no published page. A picture does, on its folder's.
@@ -109,6 +102,8 @@ function announce(text: string) {
 function showEditor(enabled) {
 	const visible = Boolean(enabled && engine);
 	body.classList.toggle('editing', visible);
+	// The editor or the reader takes over from the terminal's first surface.
+	coverReader(false);
 	host.inert = !visible;
 	reader.inert = visible;
 	if (visible && !bootScreen.open) {
@@ -627,6 +622,8 @@ if (
 		},
 		onClose() {
 			if (engine && wantEditor) engine.focus();
+			// The reader is what remains when the login closes ahead of the editor.
+			else coverReader(false);
 		},
 	});
 }

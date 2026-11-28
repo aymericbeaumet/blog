@@ -45,6 +45,16 @@ bookmarks also request it because they have no published HTML. The reader works
 without JavaScript, when a required browser API is missing, or if the worker
 fails.
 
+A script in the head, `assets/js/first-paint.ts`, makes that choice before the
+first paint, which waits for it. A page that opens Neovim starts on the
+terminal's color with its reader hidden, so the HTML does not flash ahead of the
+login or the editor. The editor or the reader then takes over. Only a parsed
+document can tell that a bookmarked file is private, so on a device that
+defaults to the reader such a bookmark still paints the reader first. Under the
+page's Content Security Policy, a browser requests nothing ahead of a script
+that it waits for. The style sheet and the entry module therefore come before
+that script in the head, and all three load together.
+
 The local CRT transcript types and submits `$ ssh guest@aymericbeaumet.com`. The
 same SSH command handles an interactive login. Both the opening prompt and the
 last-login message get a short pause sampled from the same interval. The typist
@@ -52,11 +62,12 @@ uses Tab to complete commands, hostnames and paths. The SSH handshake begins on
 Enter and takes about half a second. On first arrival it also waits for the
 WebAssembly worker to draw the requested buffer. The simulated Neovim launch
 takes about 200 ms. Both durations vary, with SSH averaging 2.5 times as long.
-The transcript has a 2.85-second budget from navigation. If the worker needs
-longer, visitors can read the HTML while it finishes opening the editor.
-Keystrokes and the modem handshake use synthesized audio when the browser
-permits playback. Escape opens the reader. Reduced-motion preferences and
-browser history traversal bypass the transcript.
+The terminal's first surface and the transcript share a 2.85-second budget from
+navigation. If the worker needs longer, the reader returns and visitors can read
+the HTML while it finishes opening the editor. Keystrokes and the modem
+handshake use synthesized audio when the browser permits playback. Escape opens
+the reader. Reduced-motion preferences and browser history traversal bypass the
+transcript and keep the terminal's color until the editor draws.
 
 ## Editor and files
 

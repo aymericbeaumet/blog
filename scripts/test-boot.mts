@@ -4,6 +4,7 @@ import type { Browser, BrowserContextOptions, Page } from 'playwright';
 declare global {
 	interface Window {
 		bootFrames: string[];
+		bootSurfaces: [name: string, time: number, background: string, chrome: string][];
 		bootPhases: Record<string, number>;
 		typed: { ssh: Map<string, number>; nvim: Map<string, number> };
 		heardKey?: boolean;
@@ -277,7 +278,86 @@ async function testBypass(
 	}
 }
 
+// Record what covers the page in each frame from the first one: the reader,
+// the terminal's color over it, the login or the editor.
+async function firstSurfaces(
+	browser: Browser,
+	url: string,
+	contextOptions: BrowserContextOptions,
+	settled: (page: Page) => Promise<unknown>,
+	workbench: 'late' | 'lost' = 'late',
+) {
+	const context = await browser.newContext({ ...contextOptions, serviceWorkers: 'block' });
+	try {
+		const page = await context.newPage();
+		await page.addInitScript(() => {
+			window.bootSurfaces = [];
+			const sample = () => {
+				const reader = document.querySelector('#reader');
+				if (reader) {
+					const name = document.querySelector<HTMLDialogElement>('#boot-screen')?.open
+						? 'login'
+						: document.body.classList.contains('editing')
+							? 'editor'
+							: getComputedStyle(reader).visibility === 'visible'
+								? 'reader'
+								: 'terminal';
+					if (window.bootSurfaces.at(-1)?.[0] !== name)
+						window.bootSurfaces.push([
+							name,
+							performance.now(),
+							getComputedStyle(document.body).backgroundColor,
+							document.querySelector<HTMLMetaElement>('meta[name=theme-color]').content,
+						]);
+				}
+				requestAnimationFrame(sample);
+			};
+			requestAnimationFrame(sample);
+		});
+		// The first surface has to hold for as long as the page's scripts are on their way.
+		await context.route(/\/js\/workbench\.[a-f\d]+\.js$/, async (route) => {
+			if (workbench === 'lost') return route.abort();
+			await new Promise((resolve) => setTimeout(resolve, 250));
+			await route.continue();
+		});
+		await page.goto(url, { waitUntil: 'commit' });
+		await settled(page);
+		return await page.evaluate(() => window.bootSurfaces);
+	} finally {
+		await context.close();
+	}
+}
+
+// A page that opens Neovim starts on the terminal. The reader shows where it
+// is the page, and returns when the editor has not drawn within its budget.
+async function testFirstSurface(browser: Browser, base: string) {
+	const names = (surfaces: Window['bootSurfaces']) => surfaces.map(([name]) => name);
+	const loaded = (page: Page) => page.waitForLoadState('load');
+	const terminal = ['rgb(24, 26, 27)', '#181a1b'];
+	const paper = ['rgb(255, 255, 255)', '#ffffff'];
+
+	let surfaces = await firstSurfaces(browser, base + '/', {}, expectEditor);
+	assert.deepEqual(names(surfaces), ['terminal', 'login', 'editor']);
+	assert.deepEqual(surfaces[0].slice(2), terminal);
+	surfaces = await firstSurfaces(browser, base + '/', { reducedMotion: 'reduce' }, expectEditor);
+	assert.deepEqual(names(surfaces), ['terminal', 'editor']);
+
+	const readable = (page: Page) => page.locator('#reader a[href]').first().waitFor();
+	surfaces = await firstSurfaces(browser, base + '/', {}, readable, 'lost');
+	assert.deepEqual(names(surfaces), ['terminal', 'reader']);
+	assert.deepEqual(surfaces[0].slice(2), terminal);
+	assert.deepEqual(surfaces[1].slice(2), paper);
+	assert.ok(surfaces[1][1] > 2800 && surfaces[1][1] < 3300, 'The reader returns on the budget.');
+
+	surfaces = await firstSurfaces(browser, base + '/?mode=apache', {}, loaded);
+	assert.deepEqual(names(surfaces), ['reader']);
+	assert.deepEqual(surfaces[0].slice(2), paper);
+	const phone = { hasTouch: true, viewport: { width: 390, height: 844 } };
+	assert.deepEqual(names(await firstSurfaces(browser, base + '/', phone, loaded)), ['reader']);
+}
+
 export async function testBoot(browser: Browser, base: string) {
+	await testFirstSurface(browser, base);
 	await testStartup(browser, base);
 	await testStartup(browser, base, {
 		route: '/notes/2022-07-23-faster-git-clones-with-sparse-checkouts.md',
@@ -300,6 +380,6 @@ export async function testBoot(browser: Browser, base: string) {
 	);
 	await testBypass(browser, base, {}, { missingWasm: true });
 	console.log(
-		'Guest login, real engine readiness, audio, skip, history, recovery and static fallback passed.',
+		'The first surface, guest login, real engine readiness, audio, skip, history, recovery and static fallback passed.',
 	);
 }

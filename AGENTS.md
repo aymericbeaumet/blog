@@ -2,7 +2,9 @@
 
 - Keep directory indexes and articles navigable as plain HTML without
   JavaScript. Default to HTML on touch-first devices. Resolve the mode before
-  downloading editor assets and honor explicit mode links. Then request those
+  the first paint, in `assets/js/first-paint.ts`, and honor explicit mode links.
+  A page that opens Neovim never paints its reader first, so check a new arrival
+  path frame by frame as `scripts/test-boot.mts` does. Then request the editor
   assets together from `assets/js/prestart.ts`, and import editor modules with
   `importModule` so the page’s digests apply. Preserve published permalinks,
   feed URLs, source aliases and attachments.

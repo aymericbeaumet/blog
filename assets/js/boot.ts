@@ -1,3 +1,4 @@
+import { bootBudget } from './mode.ts';
 import { createModem } from './modem.ts';
 import {
 	between,
@@ -28,9 +29,7 @@ export function showBoot({
 	onClose(): void;
 }) {
 	const screen = document.querySelector<HTMLDialogElement>('#boot-screen');
-	// Count from navigation, including the time spent fetching this script.
-	const deadline = 2850;
-	if (!screen?.showModal || performance.now() > deadline - 600) return;
+	if (!screen?.showModal || performance.now() > bootBudget - 600) return;
 	const state = screen.querySelector('#boot-state');
 	const local = screen.querySelector('#ssh-command');
 	const remote = screen.querySelector('#nvim-command');
@@ -140,7 +139,7 @@ export function showBoot({
 		if (!screen.open || screen.dataset.phase !== 'login-wait') return;
 		phase('typing-nvim');
 		remoteLine.hidden = false;
-		const remaining = Math.max(160, deadline - performance.now() - 490);
+		const remaining = Math.max(160, bootBudget - performance.now() - 490);
 		type(editorKeys(), remote, Math.min(remaining, between(535, 630)), async () => {
 			phase('launching');
 			await startEditor(() => engineReady);
@@ -160,11 +159,11 @@ export function showBoot({
 
 	remoteLine.hidden = true;
 	screen.showModal();
-	cutoff = window.setTimeout(close, Math.max(0, deadline - performance.now()));
+	cutoff = window.setTimeout(close, Math.max(0, bootBudget - performance.now()));
 	document.addEventListener(
 		'visibilitychange',
 		() => {
-			if (performance.now() >= deadline) close();
+			if (performance.now() >= bootBudget) close();
 		},
 		options,
 	);
