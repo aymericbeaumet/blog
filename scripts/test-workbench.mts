@@ -166,7 +166,8 @@ export async function testWorkbench(browser: Browser, base: string) {
 		);
 		assert.equal(await activeFile(), 'README.md');
 		assert.equal(await page.evaluate(() => history.length), historyBeforeWarmup);
-		assert.equal(new URL(page.url()).pathname, '/');
+		// The home's landing address.
+		assert.equal(new URL(page.url()).pathname, '/README.md');
 		await checkDisk();
 		await page.goto(base);
 		await page.waitForSelector('body.editing .nvim-grid');

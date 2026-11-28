@@ -280,6 +280,31 @@ async function testBypass(
 
 // Record what covers the page in each frame from the first one: the reader,
 // the terminal's color over it, the login or the editor.
+function sampleSurfaces() {
+	window.bootSurfaces = [];
+	const sample = () => {
+		const reader = document.querySelector('#reader');
+		if (reader) {
+			const name = document.querySelector<HTMLDialogElement>('#boot-screen')?.open
+				? 'login'
+				: document.body.classList.contains('editing')
+					? 'editor'
+					: getComputedStyle(reader).visibility === 'visible'
+						? 'reader'
+						: 'terminal';
+			if (window.bootSurfaces.at(-1)?.[0] !== name)
+				window.bootSurfaces.push([
+					name,
+					performance.now(),
+					getComputedStyle(document.body).backgroundColor,
+					document.querySelector<HTMLMetaElement>('meta[name=theme-color]').content,
+				]);
+		}
+		requestAnimationFrame(sample);
+	};
+	requestAnimationFrame(sample);
+}
+
 async function firstSurfaces(
 	browser: Browser,
 	url: string,
@@ -290,30 +315,7 @@ async function firstSurfaces(
 	const context = await browser.newContext({ ...contextOptions, serviceWorkers: 'block' });
 	try {
 		const page = await context.newPage();
-		await page.addInitScript(() => {
-			window.bootSurfaces = [];
-			const sample = () => {
-				const reader = document.querySelector('#reader');
-				if (reader) {
-					const name = document.querySelector<HTMLDialogElement>('#boot-screen')?.open
-						? 'login'
-						: document.body.classList.contains('editing')
-							? 'editor'
-							: getComputedStyle(reader).visibility === 'visible'
-								? 'reader'
-								: 'terminal';
-					if (window.bootSurfaces.at(-1)?.[0] !== name)
-						window.bootSurfaces.push([
-							name,
-							performance.now(),
-							getComputedStyle(document.body).backgroundColor,
-							document.querySelector<HTMLMetaElement>('meta[name=theme-color]').content,
-						]);
-				}
-				requestAnimationFrame(sample);
-			};
-			requestAnimationFrame(sample);
-		});
+		await page.addInitScript(sampleSurfaces);
 		// The first surface has to hold for as long as the page's scripts are on their way.
 		await context.route(/\/js\/workbench\.[a-f\d]+\.js$/, async (route) => {
 			if (workbench === 'lost') return route.abort();
@@ -330,6 +332,65 @@ async function firstSurfaces(
 	}
 }
 
+// A visit that lands on the home leaves for README.md from its head script. The
+// page it leaves shows none of its reader and starts none of the editor.
+async function leavingSurfaces(
+	browser: Browser,
+	url: string,
+	contextOptions: BrowserContextOptions,
+	settled: (page: Page) => Promise<unknown>,
+) {
+	const context = await browser.newContext({ ...contextOptions, serviceWorkers: 'block' });
+	let release: () => void = () => {};
+	const gate = new Promise<void>((resolve) => (release = resolve));
+	try {
+		const page = await context.newPage();
+		const started: string[] = [];
+		context.on('request', (request) => {
+			if (/\/(?:js\/workbench\.|workspace\/catalog\.|nvim\/)/.test(request.url()))
+				started.push(request.url());
+		});
+		// A page that is leaving cannot be inspected, so it reports its frames.
+		const surfaces: string[] = [];
+		page.on('console', (message) => {
+			const [kind, path, name] = message.text().split(' ');
+			if (kind === 'surface' && path === '/') surfaces.push(name);
+		});
+		await page.addInitScript(() => {
+			let last = '';
+			const sample = () => {
+				const reader = document.querySelector('#reader');
+				if (reader) {
+					const name = getComputedStyle(reader).visibility === 'visible' ? 'reader' : 'covered';
+					if (name !== last) console.log('surface ' + location.pathname + ' ' + name);
+					last = name;
+				}
+				requestAnimationFrame(sample);
+			};
+			requestAnimationFrame(sample);
+		});
+		// Hold the next page, so that every frame of this one can show.
+		await context.route(
+			(address) => address.pathname === '/README.md/',
+			async (route) => {
+				await gate;
+				await route.continue();
+			},
+		);
+		const arrival = page.goto(url, { waitUntil: 'commit' });
+		await new Promise((resolve) => setTimeout(resolve, 500));
+		assert.deepEqual(started, []);
+		release();
+		await arrival;
+		await page.waitForURL((address) => address.pathname === '/README.md');
+		await settled(page);
+		return surfaces;
+	} finally {
+		release();
+		await context.close();
+	}
+}
+
 // A page that opens Neovim starts on the terminal. The reader shows where it
 // is the page, and returns when the editor has not drawn within its budget.
 async function testFirstSurface(browser: Browser, base: string) {
@@ -337,6 +398,15 @@ async function testFirstSurface(browser: Browser, base: string) {
 	const loaded = (page: Page) => page.waitForLoadState('load');
 	const terminal = ['rgb(24, 26, 27)', '#181a1b'];
 	const paper = ['rgb(255, 255, 255)', '#ffffff'];
+
+	const reading = (page: Page) => page.locator('#reader h1:visible').first().waitFor();
+	for (const [url, settled] of [
+		[base + '/', expectEditor],
+		[base + '/?mode=apache', reading],
+	] as const) {
+		const left = await leavingSurfaces(browser, url, {}, settled);
+		assert.ok(!left.includes('reader'), url + ' painted its reader: ' + left);
+	}
 
 	let surfaces = await firstSurfaces(browser, base + '/', {}, expectEditor);
 	assert.deepEqual(names(surfaces), ['terminal', 'login', 'editor']);

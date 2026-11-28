@@ -5,6 +5,22 @@
 // milliseconds from navigation. It includes the time spent fetching scripts.
 export const bootBudget = 2850;
 
+// A visit that lands on the home from elsewhere moves to README.md, the file
+// that the home opens. A link within the site, a reload or history keeps the
+// home's own address, as does an address that names a directory or a file.
+export function landingDestination() {
+	if (location.pathname !== '/') return;
+	const named = new URLSearchParams(location.hash.slice(1));
+	if (named.has('directory') || named.has('file')) return;
+	const visit = performance.getEntriesByType('navigation')[0] as
+		PerformanceNavigationTiming | undefined;
+	if (visit && visit.type !== 'navigate') return;
+	if (document.referrer && new URL(document.referrer).origin === location.origin) return;
+	// Static hosts serve the file's page at this folder address and redirect the
+	// bare one to it. The entry script then shows the file's own address.
+	return '/README.md/' + location.search + location.hash;
+}
+
 // Whether this visit opens the editor. A bookmarked private file has no
 // published HTML to read instead, which only the parsed document can tell.
 export function opensEditor(privateFile = false) {

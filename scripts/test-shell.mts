@@ -21,7 +21,8 @@ export async function testShell(browser: Browser, base: string) {
 		await editor.waitFor();
 		await ex('autocmd VimResume * let g:shell_resumed = 1');
 		await ex('edit note.md');
-		await page.waitForURL('**/#file=note.md');
+		// A private file is named on the page of the document that was open.
+		await page.waitForURL('**/*#file=note.md');
 		await editor.press('i');
 		await page.keyboard.insertText('saved line');
 		await ex('write');

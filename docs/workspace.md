@@ -9,24 +9,28 @@ and URL of each original in `assets/`. Physical directory URLs open the
 corresponding folder in nvim-tree. Legacy tag URLs open generated Markdown
 mounted read-only outside the home directory.
 
-Opening the homepage selects `README.md` in the native editor. Deep links open
-their corresponding buffers. Switching between published files updates the real
-URL, underlying HTML, document title, share tags and canonical link. Browser
-Back and Forward reopen existing buffers without waiting for an HTML fetch. The
-browser keeps a session cache of visited HTML pages and skips the login sequence
-on history traversal. Private files use URL fragments. Notes and talks use
-`YYYY-MM-DD-slug.md` within their respective directories and appear newest
-first. Each of `notes/`, `projects/` and `talks/` starts with an index named
-after it, such as `notes/NOTES.md`. It lists every entry with one line of
-description, and the home page links it. Their public URLs include the
-directory, date and extension. Former short URLs with and without hyphens
-redirect to those addresses. Markdown pages ship as HTML directory indexes so
-static hosts serve the correct content type. A host can append a slash on a
-direct visit. The browser restores the file URL when JavaScript is available.
-Missing URLs in the editor open the closest published folder, or the homepage if
-no parent exists. The workspace migrates saved copies from the former filenames
-on startup. The explorer and file finder hide the tags directory and index
-files. Direct links to legacy tag pages still open the corresponding buffers.
+A visit that lands on the homepage from elsewhere moves to `/README.md` before
+any other script runs, and the page it leaves paints nothing. A link within the
+site, a reload, history, and an address naming a directory or a file keep `/`.
+Without JavaScript, `/` shows `README.md` itself. The editor selects `README.md`
+at either address. Deep links open their corresponding buffers. Switching
+between published files updates the real URL, underlying HTML, document title,
+share tags and canonical link. Browser Back and Forward reopen existing buffers
+without waiting for an HTML fetch. The browser keeps a session cache of visited
+HTML pages and skips the login sequence on history traversal. Private files use
+URL fragments. Notes and talks use `YYYY-MM-DD-slug.md` within their respective
+directories and appear newest first. Each of `notes/`, `projects/` and `talks/`
+starts with an index named after it, such as `notes/NOTES.md`. It lists every
+entry with one line of description, and the home page links it. Their public
+URLs include the directory, date and extension. Former short URLs with and
+without hyphens redirect to those addresses. Markdown pages ship as HTML
+directory indexes so static hosts serve the correct content type. A host can
+append a slash on a direct visit. The browser restores the file URL when
+JavaScript is available. Missing URLs in the editor open the closest published
+folder, or the homepage if no parent exists. The workspace migrates saved copies
+from the former filenames on startup. The explorer and file finder hide the tags
+directory and index files. Direct links to legacy tag pages still open the
+corresponding buffers.
 
 The Apache-style reader uses ordinary HTML indexes of the same workspace paths,
 with parent links, file sizes, modification times and the public-domain Apache

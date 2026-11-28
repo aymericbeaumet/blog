@@ -17,10 +17,11 @@ the directory listing.
 Set the title and publication date in front matter. Each document’s public URL
 is its path under `~aymeric/`, including the extension. For example,
 `notes/2022-07-23-faster-git-clones-with-sparse-checkouts.md` lives at
-`/notes/2022-07-23-faster-git-clones-with-sparse-checkouts.md`. The homepage
-opens `README.md`, which also has its own address at `/README.md`. Nested
-folders get directory pages automatically. For example,
-`projects/example/notes.md` appears in the listing at `/projects/example/`.
+`/notes/2022-07-23-faster-git-clones-with-sparse-checkouts.md`. A visit that
+lands on the homepage moves to `/README.md`. Links within the site keep `/`,
+which shows the same file. Nested folders get directory pages automatically. For
+example, `projects/example/notes.md` appears in the listing at
+`/projects/example/`.
 
 Both readers show each tag as it is written in front matter. The containing
 section supplies the type shown on notes, talks and projects. A project shows

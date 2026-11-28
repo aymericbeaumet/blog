@@ -1,17 +1,18 @@
 # Blog development
 
 - Keep directory indexes and articles navigable as plain HTML without
-  JavaScript. The home address opens `README.md` in both modes, so link a parent
-  folder from the reader with `directory-url.html`, which names the home’s
-  listing. Default to HTML on touch-first devices. Resolve the mode before the
-  first paint, in `assets/js/first-paint.ts`, and honor explicit mode links. A
-  page that opens Neovim never paints its reader first, so check a new arrival
-  path frame by frame as `scripts/test-boot.mts` does. A fragment takes effect
-  after the first paint. When one selects a view, hold that choice in the same
-  script, as the home’s listing does. Then request the editor assets together
-  from `assets/js/prestart.ts`, and import editor modules with `importModule` so
-  the page’s digests apply. Preserve published permalinks, feed URLs, source
-  aliases and attachments.
+  JavaScript. The head script moves a landing visit on `/` to `/README.md`
+  before any other logic. The home address opens `README.md` in both modes, so
+  link a parent folder from the reader with `directory-url.html`, which names
+  the home’s listing. Default to HTML on touch-first devices. Resolve the mode
+  before the first paint, in `assets/js/first-paint.ts`, and honor explicit mode
+  links. A page that opens Neovim never paints its reader first, so check a new
+  arrival path frame by frame as `scripts/test-boot.mts` does. A fragment takes
+  effect after the first paint. When one selects a view, hold that choice in the
+  same script, as the home’s listing does. Then request the editor assets
+  together from `assets/js/prestart.ts`, and import editor modules with
+  `importModule` so the page’s digests apply. Preserve published permalinks,
+  feed URLs, source aliases and attachments.
 - Keep the active editor full viewport and its status line focused on file
   information. Verify editor controls with real mouse clicks and touchscreen
   taps at phone widths. Check keyboard changes against macOS Option characters,

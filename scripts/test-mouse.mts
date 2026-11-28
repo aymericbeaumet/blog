@@ -55,7 +55,8 @@ async function finderPointer(editor: Editor) {
 	await press(page, 'click to open');
 	await page.waitForTimeout(250);
 	assert.equal(await filetype(editor), 'TelescopePrompt');
-	assert.equal(new URL(page.url()).pathname, '/');
+	// The home's landing address.
+	assert.equal(new URL(page.url()).pathname, '/README.md');
 	// One click opens a result, which the pointer has previewed on its way.
 	const squeeze = await gridPoint(page, 'squeeze.md');
 	await page.mouse.click(...squeeze);

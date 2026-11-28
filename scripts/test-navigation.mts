@@ -81,7 +81,9 @@ export async function testReaderHome(browser: Browser, base: string) {
 			const up = page.locator('#reader .workspace-path a[rel=up]');
 			await page.goto(base + address);
 			await shows.readme();
-			assert.equal(page.url(), base + address);
+			// A landing visit moves to the file that the home opens, before anything runs.
+			const landed = scripted ? address.replace('/', '/README.md') : address;
+			assert.equal(page.url(), base + landed);
 			if (scripted) assert.deepEqual(await painted(page), ['readme']);
 			await up.click();
 			await page.waitForURL(listed);
@@ -113,6 +115,14 @@ export async function testReaderHome(browser: Browser, base: string) {
 			await page.waitForURL(listed);
 			await shows.listing();
 			if (scripted) assert.deepEqual(await painted(page), ['listing']);
+			// A link within the site, then a reload, keeps the home's own address.
+			await page.goto(base + articleRoute + '?mode=apache');
+			await page.getByRole('link', { name: 'Aymeric Beaumet', exact: true }).click();
+			await page.waitForURL(base + '/?mode=apache');
+			await shows.readme();
+			await page.reload();
+			await shows.readme();
+			assert.equal(page.url(), base + '/?mode=apache');
 		} finally {
 			await context.close();
 		}
@@ -135,7 +145,7 @@ export async function testReaderHome(browser: Browser, base: string) {
 		};
 		// The editor leaves the home for the same file, or for the folder that holds it.
 		await run(':Apache');
-		await page.waitForURL(base + '/?mode=apache');
+		await page.waitForURL(base + '/README.md?mode=apache');
 		await shows.readme();
 		await run(':Directory');
 		await page.waitForURL(listed);

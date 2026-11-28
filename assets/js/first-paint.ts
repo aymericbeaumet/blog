@@ -1,7 +1,13 @@
-import { bootBudget, coverReader, opensEditor } from './mode.ts';
+import { bootBudget, coverReader, landingDestination, opensEditor } from './mode.ts';
 
 // The page waits for this script before its first paint, so it stays small.
-if (opensEditor()) {
+const destination = landingDestination();
+if (destination) {
+	// Nothing else runs on this page. It shows the surface that the next one opens on.
+	document.documentElement.classList.add('leaving');
+	if (opensEditor()) coverReader(true);
+	location.replace(destination);
+} else if (opensEditor()) {
 	coverReader(true);
 	// Whatever becomes of the editor, the reader returns once the budget is spent.
 	setTimeout(() => coverReader(false), bootBudget - performance.now());

@@ -68,7 +68,8 @@ body.editing {
 		overflow: hidden;
 		background: #181a1b;
 	}
-	.booting #reader {
+	.booting #reader,
+	.leaving #reader {
 		visibility: hidden;
 	}
 }
