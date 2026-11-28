@@ -1,7 +1,1 @@
-{{- $repo := .Site.Params.githubRepo -}}
-{{- $branch := default "main" .Site.Params.githubBranch -}}
-{{- $url := printf "https://github.com/%s" $repo -}}
-{{- if and (eq .Kind "page") .File -}}
-	{{- $url = printf "https://github.com/%s/blob/%s/content/%s" $repo $branch .File.Path -}}
-{{- end -}}
-{{- $url -}}
+{{- return (printf "https://github.com/%s/blob/%s/~aymeric/%s" site.Params.githubRepo site.Params.githubBranch (partial "file-path.html" .)) -}}

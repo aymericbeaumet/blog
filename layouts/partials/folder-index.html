@@ -1,0 +1,7 @@
+{{- /* README.md introduces the home, and NOTES.md the notes/ folder that holds it. */ -}}
+{{- $index := false -}}
+{{- if and .IsPage .File -}}
+  {{- $folder := path.Base (path.Dir .File.Path) -}}
+  {{- $index = or (eq .File.Path "README.md") (eq .File.LogicalName (printf "%s.md" (upper $folder))) -}}
+{{- end -}}
+{{- return $index -}}

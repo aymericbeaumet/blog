@@ -1,0 +1,194 @@
+--- lua/image/init.lua
++++ lua/image/init.lua
+@@ -7,6 +7,7 @@
+ 
+ ---@type table<string, string>
+ local backend_modules = {
++  browser = "image/backends/browser",
+   kitty = "image/backends/kitty",
+   ueberzug = "image/backends/ueberzug",
+   sixel = "image/backends/sixel",
+@@ -145,6 +146,12 @@
+   -- create tmp dir
+   vim.fn.mkdir(state.tmp_dir, "p")
+ 
++  -- Persistent browser extmarks are composited by Neovim's normal redraw.
++  if state.backend.render_extmark then
++    vim.api.nvim_create_user_command("ImageReport", function() api.create_report() end, {})
++    return
++  end
++
+   local render_window_images = function(winid)
+     if not state.enabled then return end
+     if not winid or not vim.api.nvim_win_is_valid(winid) then return end
+--- lua/image/processors/init.lua
++++ lua/image/processors/init.lua
+@@ -1,5 +1,6 @@
+ ---@type table<string, string>
+ local processor_modules = {
++  browser = "image/processors/browser",
+   magick_cli = "image/processors/magick_cli",
+   magick_rock = "image/processors/magick_rock",
+ }
+--- lua/image/utils/magic.lua
++++ lua/image/utils/magic.lua
+@@ -1,15 +1,15 @@
+ local M = {}
+ 
+ local image_signatures = {
+-  png = "\x89\x50\x4E\x47",
+-  jpeg = "\xFF\xD8\xFF",
+-  webp = "\x52\x49\x46\x46",
+-  gif = "\x47\x49\x46\x38",
+-  bmp = "\x42\x4D",
+-  heic = "\x66\x74\x79\x70\x68\x65\x69\x63",
+-  xpm = "\x2F\x2A\x20\x58\x50\x4D\x20\x2A\x2F",
+-  ico = "\x00\x00\x01\x00",
+-  avif = "\x66\x74\x79\x70\x61\x76\x69\x66",
++  png = "\137\080\078\071",
++  jpeg = "\255\216\255",
++  webp = "\082\073\070\070",
++  gif = "\071\073\070\056",
++  bmp = "\066\077",
++  heic = "\102\116\121\112\104\101\105\099",
++  xpm = "\047\042\032\088\080\077\032\042\047",
++  ico = "\000\000\001\000",
++  avif = "\102\116\121\112\097\118\105\102",
+   svg = "<svg",
+   xml = "<?xml",
+   pdf = "%PDF",
+@@ -30,7 +30,7 @@
+   if size < 2 then return false end
+   file:seek("set", size - 2)
+   local end_signature = file:read(2)
+-  return end_signature == "\xFF\xD9", nil
++  return end_signature == "\255\217", nil
+ end
+ 
+ local function check_signature_match(header, format, signature)
+--- lua/image/utils/window.lua
++++ lua/image/utils/window.lua
+@@ -94,43 +94,33 @@
+ 
+     for _, window in ipairs(windows) do
+       local masks = {}
+-      if not window.is_normal then goto continue end
+-
+-      for _, other_window in ipairs(windows) do
+-        if window.id == other_window.id then goto continue_inner end
+-        if not other_window.is_floating then goto continue_inner end
+-        if vim.w[other_window.id].treesitter_context then goto continue_inner end
+-        if is_treesitter_context_window(other_window, window) then goto continue_inner end
+-        if vim.tbl_contains(ignore_masking_filetypes, other_window.buffer_filetype) then goto continue_inner end
+-
+-        local is_overlapping = (
+-          other_window.zindex > window.zindex
+-          and other_window.rect.left < window.rect.right
+-          and other_window.rect.right > window.rect.left
+-          and other_window.rect.top < window.rect.bottom
+-          and other_window.rect.bottom > window.rect.top
+-        )
+-        if is_overlapping then
+-          table.insert(masks, {
+-            x = other_window.rect.left - window.rect.left,
+-            y = other_window.rect.top - window.rect.top,
+-            width = other_window.width - (other_window.rect.left - window.rect.left),
+-            height = other_window.height - (other_window.rect.top - window.rect.top),
+-          })
++      if window.is_normal then
++        for _, other_window in ipairs(windows) do
++          if other_window.id ~= window.id
++            and other_window.is_floating
++            and not vim.w[other_window.id].treesitter_context
++            and not is_treesitter_context_window(other_window, window)
++            and not vim.tbl_contains(ignore_masking_filetypes, other_window.buffer_filetype)
++            and other_window.zindex > window.zindex
++            and other_window.rect.left < window.rect.right
++            and other_window.rect.right > window.rect.left
++            and other_window.rect.top < window.rect.bottom
++            and other_window.rect.bottom > window.rect.top then
++            table.insert(masks, {
++              x = other_window.rect.left - window.rect.left,
++              y = other_window.rect.top - window.rect.top,
++              width = other_window.width - (other_window.rect.left - window.rect.left),
++              height = other_window.height - (other_window.rect.top - window.rect.top),
++            })
++          end
+         end
+-        ::continue_inner::
++        for _, mask in ipairs(masks) do
++          if mask.x == 0 and mask.y == 0 and mask.width == window.width and mask.height == window.height then
++            window.is_visible = false
++            break
++          end
++        end
+       end
+-
+-      for _, mask in ipairs(masks) do
+-        -- flag fully-masked windows
+-        if mask.x == 0 and mask.y == 0 and mask.width == window.width and mask.height == window.height then
+-          window.is_visible = false
+-          goto continue
+-        end
+-        -- TODO: merge masks, recompute is_visible
+-      end
+-
+-      ::continue::
+       window.masks = masks
+     end
+   end
+--- lua/image/image.lua
++++ lua/image/image.lua
+@@ -50,13 +50,15 @@
+ 
+   if geometry then self.geometry = vim.tbl_deep_extend("force", self.geometry, geometry) end
+ 
++  if self.global_state.backend.render_extmark then return self.global_state.backend.render_extmark(self) end
++
+   -- don't render if we are in the conmmand-line-window, in this case previously rendered images can
+   -- be left in place
+   if vim.fn.getcmdwintype() ~= "" then return end
+ 
+   -- track last_modified and wipe cache
+   local current_last_modified = vim.fn.getftime(self.original_path)
+-  log.debug(("timestamp: %s, last_modified: %s"):format(current_last_modified, self.last_modified))
++  log.debug(("timestamp: %s, last_modified: %s"):format(tostring(current_last_modified), tostring(self.last_modified)))
+   if self.last_modified ~= current_last_modified then
+     self.last_modified = current_last_modified
+     self.resize_hash = nil
+@@ -83,11 +85,11 @@
+ 
+   log.debug(
+     ("success: %s x: %s, y: %s, width: %s, height: %s"):format(
+-      was_rendered,
+-      self.geometry.x,
+-      self.geometry.y,
+-      self.geometry.width,
+-      self.geometry.height
++      tostring(was_rendered),
++      tostring(self.geometry.x),
++      tostring(self.geometry.y),
++      tostring(self.geometry.width),
++      tostring(self.geometry.height)
+     )
+   )
+ 
+@@ -166,7 +168,8 @@
+ 
+ ---@param shallow? boolean
+ function Image:clear(shallow)
+-  log.debug(("clear %s, shallow: %s"):format(self.id, shallow))
++  if self.global_state.backend.render_extmark then return self.global_state.backend.clear(self.id, shallow) end
++  log.debug(("clear %s, shallow: %s"):format(self.id, tostring(shallow)))
+   self.pending_transform_key = nil
+   self.global_state.backend.clear(self.id, shallow or false)
+ 
+@@ -272,7 +275,7 @@
+   end
+ 
+   -- bail if not an image
+-  if not utils.magic.is_image(absolute_original_path) then
++  if not (state.processor.is_image and state.processor.is_image(absolute_original_path)) and not utils.magic.is_image(absolute_original_path) then
+     log.info(("not an image: %s"):format(absolute_original_path))
+     return nil
+   end

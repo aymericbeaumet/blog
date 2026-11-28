@@ -1,0 +1,51 @@
+{{/* Reserve real directory routes first. The oldest published document owns
+     each short spelling. File paths break ties and undated files come last. */}}
+{{- $claimed := newScratch -}}
+{{- $documents := dict -}}
+{{- $routes := newScratch -}}
+{{- range .Pages -}}
+  {{- $claimed.Set (strings.Trim .RelPermalink "/") true -}}
+  {{- if not .IsPage -}}
+    {{- continue -}}
+  {{- else if not (partial "folder-index.html" .) -}}
+    {{- $date := cond .Date.IsZero "9999-12-31T23:59:59Z" (.Date.UTC.Format "2006-01-02T15:04:05Z") -}}
+    {{- $documents = merge $documents (dict (printf "%s/%s" $date .File.Path) .File.Path) -}}
+  {{- end -}}
+{{- end -}}
+{{- /* The former filesystem path owns its spelling before any undated alias. */ -}}
+{{- range .Pages -}}
+  {{- if and (eq .Section "notes") (not (partial "folder-index.html" .)) -}}
+    {{- $file := partial "file-path.html" . -}}
+    {{- $old := printf "/posts/%s" (strings.TrimPrefix "notes/" $file) -}}
+    {{- $key := strings.Trim $old "/" -}}
+    {{- if not ($claimed.Get $key) -}}
+      {{- $claimed.Set $key true -}}
+      {{- $routes.Set $file (slice $old) -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+{{- range $key, $file := $documents -}}
+  {{- $slug := replaceRE `^\d{4}-\d{2}-\d{2}-` "" (strings.TrimSuffix ".md" (path.Base $file)) -}}
+  {{- if findRE `^[a-z0-9]+(?:-[a-z0-9]+)*$` $slug -}}
+    {{- $aliases := slice -}}
+    {{- range uniq (slice $slug (replace $slug "-" "")) -}}
+      {{- if not ($claimed.Get .) -}}
+        {{- $claimed.Set . true -}}
+        {{- $aliases = $aliases | append (printf "/%s/" .) -}}
+      {{- end -}}
+    {{- end -}}
+    {{- $aliases = $aliases | append ($routes.Get $file | default slice) -}}
+    {{- if hasPrefix $file "notes/" -}}
+      {{- $former := path.Join "posts" (strings.TrimPrefix "notes/" (path.Dir $file | printf "%s/")) -}}
+      {{- range slice (printf "%s.md" $slug) (printf "%s/" $slug) -}}
+        {{- $key := path.Join $former (strings.TrimSuffix "/" .) -}}
+        {{- if not ($claimed.Get $key) -}}
+          {{- $claimed.Set $key true -}}
+          {{- $aliases = $aliases | append (printf "/%s%s" $key (cond (hasSuffix . "/") "/" "")) -}}
+        {{- end -}}
+      {{- end -}}
+    {{- end -}}
+    {{- $routes.Set $file $aliases -}}
+  {{- end -}}
+{{- end -}}
+{{- return $routes.Values -}}

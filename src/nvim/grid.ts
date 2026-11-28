@@ -1,0 +1,401 @@
+export type GridPosition = [row: number, column: number];
+export interface CellMetrics {
+	width: number;
+	height: number;
+}
+export interface ImageRun {
+	slot: number;
+	row: number;
+	column: number;
+	x: number;
+	y: number;
+	width: number;
+}
+export type ImageFrame = ReadonlyArray<ReadonlyArray<ImageRun>>;
+type Cell = [string, number] | null;
+type Highlight = {
+	url?: string;
+	foreground?: number;
+	background?: number;
+	reverse?: boolean;
+	bold?: boolean;
+	italic?: boolean;
+	underline?: boolean;
+	undercurl?: boolean;
+};
+// The image backend names each cell of a picture with a private-use character.
+const imageStride = 128,
+	imageHeight = 48;
+const interactions = new Map([
+	['BlogHomePath', 'nvim-action'],
+	['BlogPickerEntry', 'nvim-action'],
+	['WinSeparator', 'nvim-divider'],
+]);
+function interactionClass(url: string, groups: { ui_name?: string; hi_name?: string }[]) {
+	if (url.startsWith('~aymeric/')) return 'nvim-tree-entry';
+	if (url.startsWith('telescope:')) return 'nvim-action';
+	if (url) return 'nvim-link';
+	for (let i = groups.length - 1; i >= 0; i--) {
+		const group = groups[i];
+		const tag = group.hi_name?.match(/^BlogTag(\d+)$/);
+		if (tag) return 'nvim-tag tag-' + tag[1];
+		const name = interactions.get(group.hi_name ?? '') || interactions.get(group.ui_name ?? '');
+		if (name) return name;
+	}
+	return '';
+}
+interface GridCalls {
+	grid_resize: [number, number, number];
+	grid_clear: [number];
+	grid_line: [number, number, number, [string, number?, number?][]];
+	grid_cursor_goto: [number, number, number];
+	grid_scroll: [number, number, number, number, number, number, number];
+	hl_attr_define: [number, Highlight, Highlight, { ui_name?: string; hi_name?: string }[]];
+	mode_change: [string, number];
+	suspend: [];
+	flush: [];
+}
+type GridEvent = { [K in keyof GridCalls]: [K, GridCalls[K]] }[keyof GridCalls];
+export type RedrawBatch = { [K in keyof GridCalls]: [K, ...GridCalls[K][]] }[keyof GridCalls];
+export type NeovimGrid = ReturnType<typeof createGrid>;
+
+// Neovim's ext_linegrid protocol sends sparse changes and a flush after each frame.
+export function createGrid(
+	host: HTMLElement,
+	onMode: (mode: string) => void,
+	onSuspend: () => void,
+) {
+	const screen = document.createElement('div');
+	screen.className = 'nvim-grid';
+	screen.dataset.mode = 'normal';
+	screen.style.cssText =
+		'position:relative;width:100%;height:100%;white-space:pre;overflow:hidden;font-variant-ligatures:none;letter-spacing:0;user-select:none;touch-action:none;';
+	const input = document.createElement('textarea');
+	input.setAttribute(
+		'aria-label',
+		'Neovim editor. Press Escape for normal mode. Shift+Escape leaves the editor.',
+	);
+	input.autocapitalize = 'off';
+	input.autocomplete = 'off';
+	input.spellcheck = false;
+	input.style.cssText =
+		'position:absolute;opacity:0;width:1px;height:1em;min-height:0;padding:0;border:0;resize:none;font:inherit;';
+	const probe = document.createElement('span');
+	probe.style.cssText = 'display:inline-block;position:absolute;visibility:hidden;font:inherit;';
+	probe.textContent = '0'.repeat(64);
+	const rows = document.createElement('div');
+	rows.setAttribute('aria-hidden', 'true');
+	rows.style.display = 'grid';
+	rows.style.gridTemplateColumns = 'minmax(0, 1fr)';
+	rows.style.transformOrigin = 'top left';
+	screen.append(probe, rows, input);
+	host.append(screen);
+
+	const highlights = new Map<number, { css: string; url: string; interaction: string }>();
+	type RenderedSpan = { element: HTMLSpanElement; text: Text; css: string; url: string };
+	const rendered: RenderedSpan[][] = [];
+	const imageSlots = new Map<number, number>();
+	const imageRows: ImageRun[][] = [];
+	let onImages: ((rows: ImageFrame) => void) | undefined;
+	let imagesChanged = false;
+	const dirty = new Set<number>();
+	let grid: Cell[][] = [],
+		width = 80,
+		height = 24;
+	let cursorRow = 0,
+		cursorCol = 0,
+		mode = 'normal';
+	let showNormalCursor = false;
+	let cellWidth = 9,
+		cellHeight = 22;
+	function size(): [columns: number, rows: number] {
+		const rect = probe.getBoundingClientRect();
+		if (!host.clientWidth || !host.clientHeight || !rect.width || !rect.height)
+			return [width, height];
+		const naturalWidth = rect.width / 64;
+		const columns = Math.max(12, Math.floor(host.clientWidth / naturalWidth));
+		const count = Math.max(3, Math.floor(host.clientHeight / rect.height));
+		// Share the fractional cell at each edge across the line grid. Text,
+		// hit testing, the input caret and attached images use the same geometry.
+		cellWidth = host.clientWidth / columns;
+		cellHeight = host.clientHeight / count;
+		rows.style.width = columns * naturalWidth + 'px';
+		rows.style.gridAutoRows = rect.height + 'px';
+		rows.style.transform = `scale(${cellWidth / naturalWidth}, ${cellHeight / rect.height})`;
+		placeInput();
+		return [columns, count];
+	}
+	function position(x: number, y: number): GridPosition {
+		const rect = screen.getBoundingClientRect();
+		return [
+			Math.max(0, Math.min(height - 1, Math.floor((y - rect.top) / cellHeight))),
+			Math.max(0, Math.min(width - 1, Math.floor((x - rect.left) / cellWidth))),
+		];
+	}
+	function emptyRow(): Cell[] {
+		return Array(width).fill(null);
+	}
+	function clear() {
+		imageRows.length = 0;
+		imagesChanged = true;
+		grid = Array.from({ length: height }, (_, row) => {
+			dirty.add(row);
+			return emptyRow();
+		});
+	}
+	function scroll(
+		top: number,
+		bottom: number,
+		left: number,
+		right: number,
+		amount: number,
+		across: number,
+	) {
+		// Read each source row before overwriting it. copyWithin handles overlap
+		// horizontally when Neovim scrolls a region within a single line.
+		const fromLeft = Math.max(left, left - across);
+		const until = Math.min(right, right - across);
+		for (let index = 0; index < bottom - top; index++) {
+			const row = amount < 0 ? bottom - 1 - index : top + index;
+			const from = row + amount;
+			const target = grid[row];
+			if (from < top || from >= bottom || fromLeft >= until) target.fill(null, left, right);
+			else {
+				if (from === row) target.copyWithin(fromLeft, fromLeft + across, until + across);
+				else for (let col = fromLeft; col < until; col++) target[col] = grid[from][col + across];
+				target.fill(null, left, fromLeft);
+				target.fill(null, until, right);
+			}
+			dirty.add(row);
+		}
+	}
+	function draw(row: number) {
+		const node = rows.children[row];
+		if (!node || !grid[row]) return;
+		const spans = (rendered[row] ??= []);
+		const runs: ImageRun[] = [];
+		let index = 0,
+			runStart = 0,
+			previousId = 0,
+			previousCursor = false,
+			textRun = '';
+		let afterTreeEntry = false;
+		function writeSpan(
+			id: number,
+			cursor: boolean,
+			text: string,
+			start: number,
+			end: number,
+			wrapPadding = false,
+		) {
+			const attrs = highlights.get(id);
+			// Neovim stretches a breakable space to the window edge when a link
+			// wraps. Preserve those cells without extending the underline or hit area.
+			if (!wrapPadding && attrs?.interaction === 'nvim-link' && text.endsWith('  ')) {
+				const label = text.replace(/ +$/, '');
+				const paddingStart = end - (text.length - label.length);
+				if (label) writeSpan(id, cursor, label, start, paddingStart);
+				writeSpan(id, cursor, text.slice(label.length), paddingStart, end, true);
+				return;
+			}
+			// Glyph advances can differ from terminal cell widths, particularly for box drawing.
+			let css =
+				(attrs?.css ?? '') +
+				`;left:${(100 * start) / width}%;--run-width:${(100 * (end - start)) / width}%`;
+			if (wrapPadding) css += ';text-decoration:none';
+			if (cursor)
+				css += mode.startsWith('insert')
+					? ';box-shadow:inset 2px 0 #f5b96c'
+					: ';background-color:#f5b96c;color:#181a1b';
+			const url = wrapPadding ? '' : (attrs?.url ?? '');
+			let interaction = wrapPadding ? '' : (attrs?.interaction ?? '');
+			// nvim-tree activates the full row, including the blank cells after the name.
+			if (afterTreeEntry && !interaction && !text.trim()) interaction = 'nvim-tree-space';
+			afterTreeEntry = interaction === 'nvim-tree-entry' || interaction === 'nvim-tree-space';
+			if (interaction === 'nvim-divider' && text !== '▏') {
+				interaction = /^▔+$/.test(text) ? 'nvim-row-divider' : '';
+			}
+			let span = spans[index++];
+			if (!span) {
+				const element = document.createElement('span');
+				const textNode = document.createTextNode('');
+				element.append(textNode);
+				node.append(element);
+				span = { element, text: textNode, css: '', url: '' };
+				spans.push(span);
+			}
+			if (span.css !== css) {
+				span.element.style.cssText = css;
+				span.css = css;
+			}
+			if (span.element.className !== interaction) span.element.className = interaction;
+			if (span.url !== url) {
+				if (url.startsWith('telescope:')) {
+					span.element.dataset.entry = url.slice('telescope:'.length);
+					span.element.removeAttribute('title');
+				} else {
+					delete span.element.dataset.entry;
+					if (url) span.element.title = url;
+					else span.element.removeAttribute('title');
+				}
+				span.url = url;
+			}
+			if (span.text.data !== text) span.text.data = text;
+		}
+		const paintCursor = row === cursorRow && (showNormalCursor || !mode.startsWith('normal'));
+		for (let col = 0; col < width; col++) {
+			const cell = grid[row][col];
+			const text = cell?.[0] ?? ' ';
+			const id = cell?.[1] ?? 0;
+			// The image backend encodes source-cell coordinates in its virtual lines.
+			// A float or scroll removes exactly the cells covered in this frame.
+			const slot = imageSlots.get(id);
+			const offset = text.charCodeAt(0) - 0xe000;
+			const isImage = slot !== undefined && offset >= 0 && offset < imageStride * imageHeight;
+			if (isImage) {
+				const x = offset % imageStride,
+					y = Math.floor(offset / imageStride);
+				const last = runs[runs.length - 1];
+				if (
+					last &&
+					last.slot === slot &&
+					last.y === y &&
+					last.column + last.width === col &&
+					last.x + last.width === x
+				)
+					last.width++;
+				else runs.push({ slot, row, column: col, x, y, width: 1 });
+			}
+			const cursor = paintCursor && col === cursorCol;
+			if (col > 0 && (id !== previousId || cursor !== previousCursor)) {
+				writeSpan(previousId, previousCursor, textRun, runStart, col);
+				runStart = col;
+				textRun = '';
+			}
+			previousId = id;
+			previousCursor = cursor;
+			textRun += isImage ? ' ' : text;
+		}
+		writeSpan(previousId, previousCursor, textRun, runStart, width);
+		while (spans.length > index) spans.pop()!.element.remove();
+		if (runs.length || imageRows[row]?.length) {
+			imageRows[row] = runs;
+			imagesChanged = true;
+		}
+	}
+	function flush() {
+		while (rows.children.length > height) rows.lastChild?.remove();
+		if (rendered.length > height) rendered.length = height;
+		while (rows.children.length < height) rows.append(document.createElement('div'));
+		for (const row of dirty) draw(row);
+		dirty.clear();
+		placeInput();
+		if (imagesChanged) onImages?.(imageRows);
+		imagesChanged = false;
+	}
+	function placeInput() {
+		input.style.left = cursorCol * cellWidth + 'px';
+		input.style.top = cursorRow * cellHeight + 'px';
+	}
+	function highlight(attrs: Highlight) {
+		const color = (value: number | undefined, fallback: string) =>
+			typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 0xffffff
+				? '#' + value.toString(16).padStart(6, '0')
+				: fallback;
+		const fg = color(attrs.foreground, 'var(--nvim-fg, #e7e5dc)');
+		const bg = color(attrs.background, 'var(--nvim-bg, #181a1b)');
+		return [
+			attrs.foreground != null || attrs.reverse ? 'color:' + (attrs.reverse ? bg : fg) : '',
+			attrs.background != null || attrs.reverse ? 'background:' + (attrs.reverse ? fg : bg) : '',
+			attrs.bold ? 'font-weight:bold' : '',
+			attrs.italic ? 'font-style:italic' : '',
+			attrs.underline || attrs.undercurl ? 'text-decoration:underline' : '',
+		].join(';');
+	}
+	function redraw(batches: unknown[]) {
+		// At the RPC boundary, Neovim groups calls with the same method into a batch.
+		for (const [name, ...calls] of batches as RedrawBatch[]) {
+			for (const call of calls) {
+				const [event, args] = [name, call] as GridEvent;
+				switch (event) {
+					case 'grid_resize':
+						[, width, height] = args;
+						clear();
+						break;
+					case 'grid_clear':
+						clear();
+						break;
+					case 'grid_line': {
+						const [, row, start, cells] = args;
+						let col = start,
+							attr = 0;
+						for (const [text, id, repeat = 1] of cells) {
+							attr = id ?? attr;
+							const end = col + repeat;
+							grid[row].fill([text, attr], col, end);
+							col = end;
+						}
+						dirty.add(row);
+						break;
+					}
+					case 'grid_cursor_goto':
+						dirty.add(cursorRow);
+						[, cursorRow, cursorCol] = args;
+						dirty.add(cursorRow);
+						break;
+					case 'grid_scroll':
+						scroll(args[1], args[2], args[3], args[4], args[5], args[6]);
+						break;
+					case 'hl_attr_define': {
+						if (args[1].foreground !== undefined && args[1].foreground >>> 16 === 0x5d)
+							imageSlots.set(args[0], args[1].foreground & 0xffff);
+						else imageSlots.delete(args[0]);
+						const url = args[1].url ?? '';
+						const interaction = interactionClass(url, args[3] ?? []);
+						highlights.set(args[0], { css: highlight(args[1]), url, interaction });
+						break;
+					}
+					case 'mode_change':
+						mode = args[0];
+						screen.dataset.mode = mode;
+						onMode(mode);
+						dirty.add(cursorRow);
+						break;
+					case 'suspend':
+						onSuspend();
+						break;
+					case 'flush':
+						flush();
+						break;
+				}
+			}
+		}
+	}
+	return {
+		screen,
+		input,
+		size,
+		setNormalCursor(visible: boolean) {
+			if (showNormalCursor === visible) return;
+			showNormalCursor = visible;
+			if (mode.startsWith('normal')) draw(cursorRow);
+		},
+		observeSize(callback: () => void) {
+			const observer = new ResizeObserver(callback);
+			observer.observe(host);
+			observer.observe(probe);
+			return observer;
+		},
+		position,
+		metrics: (): CellMetrics => ({ width: cellWidth, height: cellHeight }),
+		observeImages(observer: (rows: ImageFrame) => void) {
+			onImages = observer;
+			observer(imageRows);
+			return () => {
+				onImages = undefined;
+			};
+		},
+		redraw,
+		dispose: () => screen.remove(),
+	};
+}

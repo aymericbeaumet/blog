@@ -1,0 +1,65 @@
+--- ftplugin/markdown.vim
++++ ftplugin/markdown.vim
+@@ -817,10 +817,15 @@
+ function! s:MarkdownHighlightSources(force)
+     " Syntax highlight source code embedded in notes.
+     " Look for code blocks in the current file
++    if !a:force && get(b:, 'mkd_scan_tick', -1) == b:changedtick && exists('b:mkd_included_filetypes')
++        return
++    endif
++    let b:mkd_scan_tick = b:changedtick
+     let filetypes = {}
+     for line in getline(1, '$')
+-        let ft = matchstr(line, '\(`\{3,}\|\~\{3,}\)\s*\zs[0-9A-Za-z_+-]*\ze.*')
+-        if !empty(ft) && ft !~# '^\d*$' | let filetypes[ft] = 1 | endif
++        if stridx(line, '```') < 0 && stridx(line, '~~~') < 0 | continue | endif
++        let ft = tolower(matchstr(line, '^\s*\(`\{3,}\|\~\{3,}\)\s*\zs[0-9A-Za-z_+#-]\+\ze\%(\s\|$\)'))
++        if has_key(s:filetype_dict, ft) | let filetypes[ft] = 1 | endif
+     endfor
+     if !exists('b:mkd_known_filetypes')
+         let b:mkd_known_filetypes = {}
+@@ -850,8 +855,8 @@
+             else
+                 let include = '@' . toupper(filetype)
+             endif
+-            let command_backtick = 'syntax region %s matchgroup=%s start="^\s*`\{3,}\s*%s.*$" matchgroup=%s end="\s*`\{3,}$" keepend contains=%s%s'
+-            let command_tilde    = 'syntax region %s matchgroup=%s start="^\s*\~\{3,}\s*%s.*$" matchgroup=%s end="\s*\~\{3,}$" keepend contains=%s%s'
++            let command_backtick = 'syntax region %s matchgroup=%s start="^\s*`\{3,}\s*\c%s\%%(\s.*\)\?$" matchgroup=%s end="\s*`\{3,}$" keepend contains=%s%s'
++            let command_tilde    = 'syntax region %s matchgroup=%s start="^\s*\~\{3,}\s*\c%s\%%(\s.*\)\?$" matchgroup=%s end="\s*\~\{3,}$" keepend contains=%s%s'
+             execute printf(command_backtick, group, startgroup, ft, endgroup, include, has('conceal') && get(g:, 'vim_markdown_conceal', 1) && get(g:, 'vim_markdown_conceal_code_blocks', 1) ? ' concealends' : '')
+             execute printf(command_tilde,    group, startgroup, ft, endgroup, include, has('conceal') && get(g:, 'vim_markdown_conceal', 1) && get(g:, 'vim_markdown_conceal_code_blocks', 1) ? ' concealends' : '')
+             execute printf('syntax cluster mkdNonListItem add=%s', group)
+@@ -871,8 +876,10 @@
+         unlet b:current_syntax
+     endif
+     try
+-        execute 'syntax include' grouplistname 'syntax/' . a:filetype . '.vim'
+-        execute 'syntax include' grouplistname 'after/syntax/' . a:filetype . '.vim'
++        execute 'syntax include' grouplistname fnameescape($VIMRUNTIME . '/syntax/' . a:filetype . '.vim')
++        if a:filetype ==# 'php'
++            syntax cluster PHP add=@phpClTop
++        endif
+     catch /E484/
+         " Ignore missing scripts
+     endtry
+--- syntax/markdown.vim
++++ syntax/markdown.vim
+@@ -84,12 +84,12 @@
+ syntax region mkdLinkTitle matchgroup=mkdDelimiter start=+(+     end=+)+  contained
+ 
+ "HTML headings
+-syntax region htmlH1       matchgroup=mkdHeading     start="^\s*#"                   end="$" contains=@mkdHeadingContent,@Spell
+-syntax region htmlH2       matchgroup=mkdHeading     start="^\s*##"                  end="$" contains=@mkdHeadingContent,@Spell
+-syntax region htmlH3       matchgroup=mkdHeading     start="^\s*###"                 end="$" contains=@mkdHeadingContent,@Spell
+-syntax region htmlH4       matchgroup=mkdHeading     start="^\s*####"                end="$" contains=@mkdHeadingContent,@Spell
+-syntax region htmlH5       matchgroup=mkdHeading     start="^\s*#####"               end="$" contains=@mkdHeadingContent,@Spell
+-syntax region htmlH6       matchgroup=mkdHeading     start="^\s*######"              end="$" contains=@mkdHeadingContent,@Spell
++syntax region htmlH1       start="^\s*#"                   end="$" contains=@mkdHeadingContent,@Spell
++syntax region htmlH2       start="^\s*##"                  end="$" contains=@mkdHeadingContent,@Spell
++syntax region htmlH3       start="^\s*###"                 end="$" contains=@mkdHeadingContent,@Spell
++syntax region htmlH4       start="^\s*####"                end="$" contains=@mkdHeadingContent,@Spell
++syntax region htmlH5       start="^\s*#####"               end="$" contains=@mkdHeadingContent,@Spell
++syntax region htmlH6       start="^\s*######"              end="$" contains=@mkdHeadingContent,@Spell
+ syntax match  htmlH1       /^.\+\n=\+$/ contains=@mkdHeadingContent,@Spell
+ syntax match  htmlH2       /^.\+\n-\+$/ contains=@mkdHeadingContent,@Spell
+ 

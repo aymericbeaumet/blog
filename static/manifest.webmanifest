@@ -1,14 +1,14 @@
 {
-	"name": "Aymeric Beaumet | Posts, Talks & Projects",
-	"short_name": "A. Beaumet",
+	"name": "Aymeric Beaumet",
+	"short_name": "Aymeric Beaumet",
 	"start_url": "/",
-	"background_color": "#663399",
-	"theme_color": "#663399",
+	"background_color": "#ffffff",
+	"theme_color": "#ffffff",
 	"display": "minimal-ui",
 	"icons": [
 		{
-			"src": "/images/aymeric-beaumet-profile-rounded.png",
-			"sizes": "any",
+			"src": "favicon.png",
+			"sizes": "64x64",
 			"type": "image/png"
 		}
 	]

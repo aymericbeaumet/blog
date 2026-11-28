@@ -1,0 +1,78 @@
+{{- $root := .IsHome -}}
+{{- $rows := slice -}}
+{{- $previews := slice -}}
+{{- if $root -}}
+  {{- range os.ReadDir "~aymeric" -}}
+    {{- $name := .Name -}}
+    {{- if .IsDir -}}
+      {{- $modified := .ModTime -}}
+      {{- with site.GetPage $name -}}
+        {{- $rows = $rows | append (dict "name" (printf "%s/" $name) "url" .RelPermalink "date" $modified "icon" "folder") -}}
+      {{- end -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+{{- if eq .Section "assets" -}}
+  {{- range sort (resources.Match "assets/*") "Name" -}}
+    {{- $asset := partialCached "workspace-asset.html" . .Name -}}
+    {{- $info := os.Stat (path.Join "~aymeric" .Name) -}}
+    {{- $url := $asset.url -}}
+    {{- $icon := index (dict ".pdf" "pdf" ".tgz" "compressed" ".zip" "compressed") (path.Ext .Name) | default "generic" -}}
+    {{- with $asset.previewUrl -}}
+      {{- $url = printf "%s#%s" $.RelPermalink (querify "file" $asset.path) -}}
+      {{- $icon = "image2" -}}
+      {{- $previews = $previews | append $asset -}}
+    {{- end -}}
+    {{- $rows = $rows | append (dict "name" $info.Name "url" $url "date" $info.ModTime "size" $info.Size "download" (not $asset.previewUrl) "icon" $icon) -}}
+  {{- end -}}
+{{- else -}}
+  {{- $pages := .Pages.ByDate.Reverse -}}
+  {{- if $root -}}{{- $pages = .RegularPages.ByDate.Reverse -}}{{- end -}}
+  {{- if eq .Kind "taxonomy" -}}{{- $pages = .Pages.ByLinkTitle -}}{{- end -}}
+  {{- /* The file that introduces a folder leads its listing. */ -}}
+  {{- $leading := slice -}}
+  {{- $following := slice -}}
+  {{- range $pages -}}
+    {{- if partial "folder-index.html" . }}{{ $leading = $leading | append . }}{{ else }}{{ $following = $following | append . }}{{ end -}}
+  {{- end -}}
+  {{- range $leading | append $following -}}
+    {{- if .IsPage -}}
+      {{- $info := os.Stat (path.Join "~aymeric" .File.Path) -}}
+      {{- $rows = $rows | append (dict "name" $info.Name "url" (partial "workspace-url.html" .) "date" $info.ModTime "size" $info.Size "icon" "text") -}}
+    {{- else -}}
+      {{- $name := path.Base (strings.TrimSuffix "/" .RelPermalink) -}}
+      {{- $rows = $rows | append (dict "name" (printf "%s/" $name) "url" .RelPermalink "date" .Lastmod "icon" "folder") -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+<section class="directory-index">
+  <h1>Index of ~aymeric{{ .RelPermalink }}</h1>
+  <table>
+    <thead><tr><th scope="col">Name</th><th scope="col">Last modified</th><th scope="col">Size</th></tr></thead>
+    <tbody>
+      {{- with .Parent }}
+        <tr><td class="file-icon icon-back"><a href="{{ partial "apache-url.html" .RelPermalink }}" rel="up">Parent Directory</a></td><td></td><td>–</td></tr>
+      {{- end }}
+      {{- range $rows }}
+        <tr>
+          <td class="file-icon icon-{{ .icon }}">
+            {{- if .download -}}
+              <a href="{{ .url }}" target="_blank" rel="noopener noreferrer">{{ .name }}</a>
+            {{- else -}}
+              <a href="{{ partial "apache-url.html" .url }}">{{ .name }}</a>
+            {{- end -}}
+          </td>
+          <td>{{ with .date }}{{ if not .IsZero }}<time datetime="{{ .Format "2006-01-02T15:04:05Z07:00" }}">{{ .Format "2006-01-02 15:04" }}</time>{{ end }}{{ end }}</td>
+          <td>{{ if isset . "size" }}<span title="{{ .size }} bytes">{{ .size }}</span>{{ else }}–{{ end }}</td>
+        </tr>
+      {{- end }}
+    </tbody>
+  </table>
+</section>
+{{- range $previews }}
+  <figure id="file={{ .path }}" class="asset-preview">
+    <figcaption><a href="{{ partial "apache-url.html" $.RelPermalink }}" rel="up">~aymeric/assets/</a>{{ path.Base .path }}</figcaption>
+    <p><img src="{{ .previewUrl }}" width="{{ .width }}" height="{{ .height }}" alt="{{ path.Base .path }}" loading="lazy"></p>
+    <a href="{{ .url }}?raw=1" target="_blank" rel="noopener noreferrer">Open original file</a>
+  </figure>
+{{- end }}

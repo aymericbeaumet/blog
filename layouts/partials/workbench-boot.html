@@ -1,0 +1,13 @@
+<dialog id="boot-screen" aria-label="Connecting to the Neovim workspace" aria-describedby="boot-state">
+  <div class="crt-glass">
+    <div class="terminal-output" aria-hidden="true">
+      <div class="command-line"><span class="shell-prompt">$</span> <span id="ssh-command" class="typing"></span></div>
+      <div id="ssh-session" hidden>
+        <div id="last-login"></div>
+        <div class="command-line"><span class="shell-prompt">guest@aymericbeaumet:<wbr>/home/aymeric$</span> <span id="nvim-command"></span></div>
+      </div>
+      <span class="command-wait typing"></span>
+    </div>
+    <p id="boot-state" class="sr-only" role="status">Connecting… Press Escape to read the page.</p>
+  </div>
+</dialog>

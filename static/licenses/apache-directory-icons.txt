@@ -1,0 +1,7 @@
+Directory icons from Apache HTTP Server 2.4.62
+
+These public-domain icons originated in Mosaic for X. Kevin Hughes created the
+original designs. Andy Polyakov adjusted their colors and contributed new icons.
+
+Source and public-domain notice:
+https://github.com/apache/httpd/blob/2.4.62/docs/icons/README

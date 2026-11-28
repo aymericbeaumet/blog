@@ -1,6 +1,22 @@
-{{- $destination := .Destination -}}
-{{- if or (hasPrefix $destination "http://") (hasPrefix $destination "https://") -}}
-	<a href="{{ $destination | safeURL }}" target="_blank" rel="nofollow noopener noreferrer">{{ .Text | safeHTML }}</a>
+{{- $url := .Destination -}}
+{{- $target := urls.Parse $url -}}
+{{- $asset := and (not (hasSuffix $target.Path "/")) (or (hasPrefix $target.Path "../assets/") (hasPrefix $target.Path "/assets/")) -}}
+{{- $download := or $asset (eq $target.Path "/feed.xml") -}}
+{{- if and $target.Scheme (not (in (slice "http" "https" "mailto") (lower $target.Scheme))) -}}
+  {{- .Text | safeHTML -}}
+{{- else if eq (lower $target.Scheme) "mailto" -}}
+  {{- /* A mail link opens an application. A new tab for it would stay empty. */ -}}
+  <a href="{{ $url }}">{{ .Text | safeHTML }}</a>
+{{- else if or $target.Scheme $target.Host $download -}}
+  {{- if $asset }}{{ $url = printf "/assets/%s" (path.Base $target.Path) }}{{ end -}}
+  <a href="{{ $url }}" target="_blank" rel="noopener noreferrer">{{ .Text | safeHTML }}</a>
+{{- else if hasPrefix $url "#" -}}
+  <a href="{{ $url }}">{{ .Text | safeHTML }}</a>
 {{- else -}}
-	<a href="{{ $destination | safeURL }}">{{ .Text | safeHTML }}</a>
+  {{- with .Page.GetPage $target.Path -}}
+    {{- $url = partial "workspace-url.html" . -}}
+    {{- with $target.RawQuery -}}{{- $url = printf "%s?%s" $url . -}}{{- end -}}
+    {{- with $target.EscapedFragment -}}{{- $url = printf "%s#%s" $url . -}}{{- end -}}
+  {{- end -}}
+  <a href="{{ partial "apache-url.html" $url }}">{{ .Text | safeHTML }}</a>
 {{- end -}}

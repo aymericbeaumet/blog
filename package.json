@@ -1,30 +1,41 @@
 {
 	"private": true,
+	"type": "module",
 	"name": "aymericbeaumet.com",
 	"description": "Aymeric Beaumet's blog",
 	"version": "1.0.0",
 	"author": "Aymeric Beaumet <hi@aymericbeaumet.com>",
 	"scripts": {
-		"prebuild": "node scripts/copy-vendor.js",
-		"predev": "node scripts/copy-vendor.js",
-		"preserve": "node scripts/copy-vendor.js",
-		"dev": "hugo server --bind 0.0.0.0 --port 1313 --buildDrafts",
-		"build": "hugo --gc --minify && node scripts/copy-markdown.js",
-		"serve": "hugo server --bind 0.0.0.0 --port 1313 --disableFastRender",
-		"lint": "prettier --check '**/*.{css,js,json,md,yml,yaml}'",
-		"format": "prettier --write '**/*.{css,js,json,md,yml,yaml}'"
-	},
-	"dependencies": {
-		"@fontsource/lato": "^5.2.7",
-		"instant.page": "^5.2.0"
+		"prebuild": "node scripts/copy-vendor.cts",
+		"predev": "node scripts/copy-vendor.cts",
+		"preserve": "node scripts/copy-vendor.cts",
+		"dev": "node scripts/hugo-server.cts --bind 127.0.0.1 --port 1313 --buildDrafts",
+		"build": "hugo --gc --minify --cleanDestinationDir && node scripts/copy-markdown.cts && node scripts/build-cache.mts",
+		"preview": "node scripts/preview.mts",
+		"serve": "node scripts/hugo-server.cts --bind 127.0.0.1 --port 1313 --disableFastRender",
+		"lint": "prettier --check '**/*.{css,ts,mts,cts,json,md,yml,yaml}'",
+		"format": "prettier --write '**/*.{css,ts,mts,cts,json,md,yml,yaml}'",
+		"test": "node scripts/test-site.mts",
+		"typecheck": "tsc --noEmit"
 	},
 	"devDependencies": {
-		"date-fns": "^4.4.0",
-		"gray-matter": "^4.0.3",
-		"hugo-extended": "^0.162.1",
-		"pixelmatch": "^7.2.0",
-		"playwright": "^1.60.0",
-		"pngjs": "^7.0.0",
-		"prettier": "^3.8.3"
+		"@types/node": "26.6.11",
+		"diff": "9.0.0",
+		"playwright": "1.65.1",
+		"prettier": "3.10.1",
+		"tar": "7.5.23",
+		"typescript": "7.0.2"
+	},
+	"dependencies": {
+		"@bjorn3/browser_wasi_shim": "0.4.2",
+		"@fontsource/ibm-plex-mono": "5.3.0",
+		"@monaco-neovim-wasm/wasm-async": "0.1.28",
+		"@msgpack/msgpack": "3.1.3"
+	},
+	"engines": {
+		"node": ">=22.18.0"
+	},
+	"overrides": {
+		"undici-types": "8.13.1"
 	}
 }

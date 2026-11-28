@@ -1,18 +1,20 @@
 <!doctype html>
 <html lang="en" prefix="og: https://ogp.me/ns#">
-	<head>
-		{{ partial "head.html" . }}
-	</head>
-	<body data-instant-intensity="viewport-all" data-instant-mousedown-shortcut>
-		<div class="layout">
-			{{ partial "header.html" . }}
-
-			<main>
-				{{ block "main" . }}{{ end }}
-			</main>
-
-			{{ partial "footer.html" . }}
-			{{ partial "mobile-nav.html" . }}
-		</div>
-	</body>
+  <head>{{ partial "head.html" . }}</head>
+  {{ $catalog := partialCached "catalog.html" .Site }}
+  <body data-repo-home="{{ printf "https://github.com/%s/tree/%s/~aymeric" site.Params.githubRepo site.Params.githubBranch }}" data-file="{{ partial "file-path.html" . }}" data-section="{{ .Section }}" data-catalog="{{ $catalog.RelPermalink }}">
+    <a class="skip" href="#reader">Skip to content</a>
+    <div class="desk">
+      <div class="buffer">
+        <main id="reader" tabindex="-1">{{ block "main" . }}{{ end }}</main>
+        <div id="nvim-host" aria-label="Neovim workspace" inert></div>
+      </div>
+    </div>
+    <div id="notice" role="status" aria-live="polite"></div>
+    <section id="shell" aria-label="Guest shell" hidden>
+      <pre id="shell-output" role="log" aria-live="polite"></pre>
+      <label class="shell-line"><span id="shell-prompt"></span> <input id="shell-input" aria-label="Shell command" type="text" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+    </section>
+    {{ partial "workbench-boot.html" . }}
+  </body>
 </html>

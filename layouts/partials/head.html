@@ -1,73 +1,76 @@
+{{ $canonical := partial "workspace-url.html" . | absURL }}
 {{ $author := .Site.Params.author }}
-{{ $siteTitle := printf "%s Blog" $author }}
-{{ $homeTitle := printf "%s — Software Engineer | Posts, Talks & Projects" $author }}
+{{ $siteTitle := site.Title }}
+{{ $homeTitle := printf "%s — Software Engineer" $author }}
 {{ $sectionTitle := printf "%s by %s" (title .Title) $author }}
-{{ $title := cond .IsHome $homeTitle (cond (eq .Kind "404") (printf "Page not found | %s" $author) (cond (eq .Kind "section") (printf "%s | %s" $sectionTitle $author) (printf "%s | %s" .Title $author))) }}
+{{ $title := cond .IsHome $homeTitle (cond (eq .Kind "404") (printf "Page not found | %s" $author) (cond (eq .Kind "section") $sectionTitle (printf "%s | %s" .Title $author))) }}
 {{ $description := .Site.Params.description }}
 {{ if .IsPage }}
 	{{ $description = .Summary | plainify | truncate 160 }}
+{{ else if eq .Kind "term" }}
+	{{ $description = printf "Notes, talks, and projects tagged %s in Aymeric Beaumet’s workspace." .Title }}
+{{ else if eq .Kind "taxonomy" }}
+	{{ $description = "Browse the topics covered in Aymeric Beaumet’s notes, projects, and talks." }}
+{{ else if eq .Kind "section" }}
+	{{ $descriptions := dict "notes" "Engineering notes from Aymeric Beaumet on developer tools, performance, and software systems." "projects" "Open-source projects by Aymeric Beaumet, from command-line tools to compilers." "talks" "Conference talks and slides by Aymeric Beaumet on engineering resilient, efficient systems." }}
+	{{ with index $descriptions .Section }}{{ $description = . }}{{ end }}
 {{ end }}
-{{ $css := resources.Get "css/main.css" | minify | fingerprint }}
-{{ $instantpage := resources.Get "js/instantpage.js" | minify | fingerprint }}
-{{ $isArticle := and .IsPage (or (eq .Section "posts") (eq .Section "talks")) }}
+{{ $regular := resources.Get "fonts/ibm-plex-mono-latin-400-normal.woff2" | fingerprint }}
+{{ $bold := resources.Get "fonts/ibm-plex-mono-latin-600-normal.woff2" | fingerprint }}
+{{ $fonts := resources.Get "css/fonts.css" | resources.ExecuteAsTemplate "css/plex.css" (dict "regular" $regular.RelPermalink "bold" $bold.RelPermalink) }}
+{{ $css := slice $fonts (resources.Get "css/main.css") | resources.Concat "css/workspace.css" | minify | fingerprint }}
+{{ $workbench := resources.Get "js/workbench.ts" | js.Build (dict "format" "esm" "target" "es2022" "minify" true) | fingerprint }}
+{{ $entry := resources.Get "js/entry.ts" | js.Build (dict "format" "esm" "target" "es2022" "minify" true) | fingerprint }}
+{{ $isArticle := and .IsPage (or (eq .Section "notes") (eq .Section "talks")) (not (partial "folder-index.html" .)) }}
 {{ $ogType := cond .IsHome "profile" (cond $isArticle "article" "website") }}
 
 <meta charset="utf-8">
+{{ partialCached "content-security.html" . }}
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="description" content="{{ $description }}">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="rating" content="General">
 <meta name="author" content="{{ $author }}">
 <meta name="publisher" content="{{ $siteTitle }}">
-<meta name="theme-color" content="#3e53cd">
+{{/* The reader's page color. The workbench repaints it for the terminal. */}}
+<meta name="theme-color" content="#ffffff">
 <meta property="og:site_name" content="{{ $siteTitle }}">
 <meta property="og:locale" content="en_US">
 <meta property="og:type" content="{{ $ogType }}">
 <meta property="og:title" content="{{ cond .IsHome $homeTitle .Title }}">
 <meta property="og:description" content="{{ $description }}">
-<meta property="og:url" content="{{ .Permalink }}">
+<meta property="og:url" content="{{ $canonical }}">
+<meta name="twitter:card" content="summary">
 <meta name="twitter:site" content="@{{ .Site.Params.xHandle }}">
 <meta name="twitter:creator" content="@{{ .Site.Params.xHandle }}">
 <meta name="twitter:dnt" content="on">
 
 <title>{{ $title }}</title>
-<link rel="canonical" href="{{ .Permalink }}">
+<link rel="canonical" href="{{ $canonical }}">
 <link rel="icon" href="{{ "favicon.ico" | relURL }}" sizes="any">
 <link rel="icon" type="image/png" href="{{ "favicon.png" | relURL }}">
-<link rel="apple-touch-icon" href="{{ "images/aymeric-beaumet-profile-rounded.png" | relURL }}">
+<link rel="apple-touch-icon" href="{{ "favicon.png" | relURL }}">
 <link rel="stylesheet" href="{{ $css.RelPermalink }}" integrity="{{ $css.Data.Integrity }}">
 <link rel="alternate" type="application/rss+xml" href="{{ "feed.xml" | absURL }}" title="{{ .Site.Title }}">
 <link rel="manifest" href="{{ "manifest.webmanifest" | relURL }}">
 
-<link rel="preload" href="{{ "fonts/lato-latin-400-normal.woff2" | relURL }}" as="font" type="font/woff2" crossorigin>
+{{ $worker := resources.Get "nvim-src/worker.ts" | js.Build (dict "targetPath" "nvim/worker.js" "target" "es2022" "minify" true) | fingerprint }}
+{{ $wasm := resources.Get "nvim/nvim.wasm.gz" | fingerprint }}
+{{ $runtime := resources.Get "nvim/runtime.tar.gz" | fingerprint }}
+{{ $module := resources.Get "nvim-src/index.ts" | js.Build (dict "targetPath" "js/nvim.js" "format" "esm" "target" "es2022" "minify" true) | fingerprint }}
+{{ $shell := resources.Get "js/shell.ts" | js.Build (dict "targetPath" "js/shell.js" "format" "esm" "target" "es2022" "minify" true) | fingerprint }}
+<meta id="nvim-assets" name="nvim-assets" content="Neovim" data-worker="{{ $worker.RelPermalink }}" data-wasm="{{ $wasm.RelPermalink }}" data-wasm-integrity="{{ $wasm.Data.Integrity }}" data-runtime="{{ $runtime.RelPermalink }}" data-runtime-integrity="{{ $runtime.Data.Integrity }}" data-module="{{ $module.RelPermalink }}" data-module-integrity="{{ $module.Data.Integrity }}" data-shell="{{ $shell.RelPermalink }}" data-shell-integrity="{{ $shell.Data.Integrity }}" data-font-regular="{{ $regular.RelPermalink }}" data-font-bold="{{ $bold.RelPermalink }}" {{ if hugo.IsProduction }}data-service-worker="{{ "sw.js" | relURL }}"{{ end }}>
+<script id="workspace-entry" type="module" src="{{ $entry.RelPermalink }}" integrity="{{ $entry.Data.Integrity }}" data-workbench="{{ $workbench.RelPermalink }}" data-integrity="{{ $workbench.Data.Integrity }}"></script>
 
-{{ if and .IsPage (eq .Section "posts") }}
-	<link rel="preconnect" href="https://utteranc.es" crossorigin>
-	<link rel="preconnect" href="https://api.github.com" crossorigin>
-{{ end }}
-
-<script src="{{ $instantpage.RelPermalink }}" integrity="{{ $instantpage.Data.Integrity }}" defer></script>
+{{ if eq .Kind "404" }}<meta name="robots" content="noindex">{{ end }}
 
 {{ if .IsPage }}
-	{{ $image := partial "hero-image.html" . }}
 	{{ if $isArticle }}
 		<meta property="article:author" content="{{ $author }}">
 		<meta property="article:published_time" content="{{ .Date.Format "2006-01-02T15:04:05Z07:00" }}">
 		<meta property="article:modified_time" content="{{ (cond (not .Lastmod.IsZero) .Lastmod .Date).Format "2006-01-02T15:04:05Z07:00" }}">
 		{{ with .Section }}<meta property="article:section" content="{{ . }}">{{ end }}
 		{{ range .Params.tags }}<meta property="article:tag" content="{{ . }}">{{ end }}
-	{{ end }}
-	{{ with $image }}
-		{{ $og := .Fill "1200x630 Center jpg" }}
-		{{ $xCard := .Fill "1200x600 Center webp" }}
-		{{ $instagram := .Fill "1080x1080 Center jpg" }}
-		<meta property="og:image" content="{{ $og.Permalink }}">
-		<meta property="og:image:width" content="1200">
-		<meta property="og:image:height" content="630">
-		<meta property="og:image:alt" content="{{ $.Title }}">
-		<meta name="twitter:card" content="summary_large_image">
-		<meta name="twitter:image" content="{{ $xCard.Permalink }}">
-		<meta name="instagram:image" content="{{ $instagram.Permalink }}">
 	{{ end }}
 	{{ with .Params.tags }}
 		<meta name="twitter:label1" content="Tags">
@@ -86,10 +89,9 @@
 		"@type" "Person"
 		"name" $author
 		"url" .Site.BaseURL
-		"image" ("images/aymeric-beaumet-profile-rounded.png" | absURL)
 		"jobTitle" "Software Engineer"
 		"email" (printf "mailto:%s" .Site.Params.email)
-		"sameAs" (slice .Site.Params.github .Site.Params.linkedin .Site.Params.stackoverflow .Site.Params.x)
+		"sameAs" (slice .Site.Params.github .Site.Params.linkedin .Site.Params.x)
 	}}
 	{{ $website := dict
 		"@context" "https://schema.org"
@@ -100,9 +102,6 @@
 	<script type="application/ld+json">{{ $person | jsonify (dict "indent" "  ") | safeJS }}</script>
 	<script type="application/ld+json">{{ $website | jsonify (dict "indent" "  ") | safeJS }}</script>
 {{ else if $isArticle }}
-	{{ $image := partial "hero-image.html" . }}
-	{{ $ogImage := "" }}
-	{{ with $image }}{{ $ogImage = (.Fill "1200x630 Center jpg").Permalink }}{{ end }}
 	{{ $authorEntity := dict "@type" "Person" "name" $author "url" .Site.BaseURL }}
 	{{ $modified := cond (not .Lastmod.IsZero) .Lastmod .Date }}
 	{{ $blogPosting := dict
@@ -110,14 +109,13 @@
 		"@type" "BlogPosting"
 		"headline" .Title
 		"description" $description
-		"url" .Permalink
+		"url" $canonical
 		"datePublished" (.Date.Format "2006-01-02T15:04:05Z07:00")
 		"dateModified" ($modified.Format "2006-01-02T15:04:05Z07:00")
 		"author" $authorEntity
 		"publisher" $authorEntity
-		"mainEntityOfPage" (dict "@type" "WebPage" "@id" .Permalink)
+		"mainEntityOfPage" (dict "@type" "WebPage" "@id" $canonical)
 	}}
-	{{ with $ogImage }}{{ $blogPosting = merge $blogPosting (dict "image" .) }}{{ end }}
 	{{ with .Params.tags }}{{ $blogPosting = merge $blogPosting (dict "keywords" (delimit . ", ")) }}{{ end }}
 	{{ $sectionTitle := title .Section }}
 	{{ $breadcrumb := dict
@@ -126,7 +124,7 @@
 		"itemListElement" (slice
 			(dict "@type" "ListItem" "position" 1 "name" "Home" "item" .Site.BaseURL)
 			(dict "@type" "ListItem" "position" 2 "name" $sectionTitle "item" ((printf "%s/" .Section) | absURL))
-			(dict "@type" "ListItem" "position" 3 "name" .Title "item" .Permalink)
+			(dict "@type" "ListItem" "position" 3 "name" .Title "item" $canonical)
 		)
 	}}
 	<script type="application/ld+json">{{ $blogPosting | jsonify (dict "indent" "  ") | safeJS }}</script>

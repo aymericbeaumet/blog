@@ -1,0 +1,22 @@
+{
+	"compilerOptions": {
+		"target": "ES2023",
+		"module": "Preserve",
+		"moduleResolution": "Bundler",
+		"allowImportingTsExtensions": true,
+		"noEmit": true,
+		"lib": ["ES2023", "DOM", "DOM.Iterable", "WebWorker"],
+		"types": ["node"],
+		"strict": false,
+		"skipLibCheck": true,
+		"isolatedModules": true,
+		"moduleDetection": "force"
+	},
+	"include": [
+		"assets/**/*.ts",
+		"src/**/*.ts",
+		"scripts/**/*.ts",
+		"scripts/**/*.mts",
+		"scripts/**/*.cts"
+	]
+}

@@ -1,0 +1,4 @@
+{{- /* Each Markdown path is backed by an HTML directory index on static hosts. */ -}}
+{{- $url := .RelPermalink -}}
+{{- if hasSuffix $url ".md/" }}{{ $url = strings.TrimSuffix "/" $url }}{{ end -}}
+{{- return $url -}}

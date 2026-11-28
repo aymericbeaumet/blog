@@ -1,0 +1,32 @@
+{{/* Apply routes before Hugo builds links, feeds, sitemaps, and aliases. The
+     Markdown stays mounted as ordinary content so Hugo parses its own metadata. */}}
+{{ $routes := slice }}
+{{ $directories := dict }}
+{{ if fileExists "~aymeric/assets" }}{{ $directories = dict "assets" true }}{{ end }}
+{{ range resources.Match "workspace-markdown/**" }}
+  {{ $file := strings.TrimPrefix "/workspace-markdown/" .Name }}
+  {{ $path := strings.TrimSuffix ".md" $file }}
+  {{ $directory := "" }}
+  {{ range split (path.Dir $file) "/" }}
+    {{ if ne . "." }}
+      {{ $directory = path.Join $directory . }}
+      {{ $directories = merge $directories (dict $directory true) }}
+    {{ end }}
+  {{ end }}
+  {{ $route := dict "target" (dict "path" (printf "/%s" (lower $path)) "kind" "page") "url" (printf "/%s/" $file) }}
+  {{ if eq $file "README.md" }}
+    {{ $route = merge $route (dict "title" $.Site.Title "layout" "readme") }}
+  {{ else if eq (path.Base $file) (printf "%s.md" (upper (path.Base (path.Dir $file)))) }}
+    {{/* NOTES.md introduces notes/ as README.md does the home. */}}
+    {{ $route = merge $route (dict "title" (path.Base (path.Dir $file) | humanize | title) "layout" "readme") }}
+  {{ end }}
+  {{ $routes = $routes | append $route }}
+{{ end }}
+{{ $home := resources.Get "workspace-markdown/README.md" }}
+{{ .AddPage (dict "kind" "home" "path" "/" "title" .Site.Title "content" (dict "value" $home.Content "mediaType" "text/markdown") "cascade" $routes) }}
+{{/* Tags keep their written form, so their index names itself. */}}
+{{ .AddPage (dict "kind" "taxonomy" "path" "tags" "title" "Tags") }}
+{{/* Hugo only creates top-level sections implicitly. Register physical ancestors too. */}}
+{{ range $directory, $_ := $directories }}
+  {{ $.AddPage (dict "kind" "section" "path" $directory "url" (printf "/%s/" $directory) "title" (path.Base $directory | humanize | title)) }}
+{{ end }}

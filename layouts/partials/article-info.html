@@ -1,0 +1,6 @@
+{{- $kind := index (dict "notes" "note" "projects" "project" "talks" "talk") .Section -}}
+{{- $info := dict -}}
+{{- if and $kind (not (partial "folder-index.html" .)) -}}
+  {{- $info = dict "kind" $kind "minutes" (math.Max 1 .ReadingTime) -}}
+{{- end -}}
+{{- return $info -}}

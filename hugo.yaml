@@ -1,15 +1,43 @@
 baseURL: https://aymericbeaumet.com/
 locale: en_US
-title: Aymeric Beaumet | Posts, Talks & Projects
+title: Aymeric Beaumet
+
+security:
+  exec:
+    allow: []
+  http:
+    urls: []
+
+module:
+  mounts:
+    - source: assets
+      target: assets
+    - source: layouts/_content.gotmpl
+      target: content/_content.gotmpl
+    - source: ~aymeric
+      target: assets/workspace-markdown
+      files: ['*.md', '**/*.md']
+    - source: ~aymeric
+      target: content
+      files:
+        - '! assets/**'
+    - source: ~aymeric/assets
+      target: assets/assets
+    # Keep published image URLs outside the editable home.
+    - source: ~aymeric/assets/prevent-chromedp-chromium-zombie-processes-from-stacking--activity-monitor.png
+      target: static/resources/chromium_zombies.png
+    - source: ~aymeric/assets/prevent-chromedp-chromium-zombie-processes-from-stacking--activity-monitor.png
+      target: static/assets/chromium_zombies.png
+    - source: static
+      target: static
+    - source: src/nvim
+      target: assets/nvim-src
 
 taxonomies:
   tag: tags
 
-permalinks:
-  page:
-    posts: /:contentbasename/
-    talks: /:contentbasename/
-    projects: /:contentbasename/
+# Show each tag as its author wrote it.
+capitalizeListTitles: false
 
 outputs:
   home:
@@ -32,39 +60,21 @@ caches:
 
 markup:
   goldmark:
-    renderer:
-      unsafe: true
+    parser:
+      wrapStandAloneImageWithinParagraph: false
   highlight:
-    codeFences: true
-    guessSyntax: false
-    lineNos: false
     noClasses: false
-    style: friendly
 
 imaging:
-  quality: 92
   resampleFilter: Lanczos
 
 params:
   author: Aymeric Beaumet
-  description: Aymeric is a Senior Software Engineer with 7 years of experience in deploying resilient, scalable, and highly available back-end systems.
+  description: Aymeric Beaumet’s personal Neovim workspace. Read his engineering notes, explore his projects, and watch his talks.
   email: hi@aymericbeaumet.com
   github: https://github.com/aymericbeaumet
   githubRepo: aymericbeaumet/blog
   githubBranch: main
   linkedin: https://www.linkedin.com/in/aymericbeaumet
-  stackoverflow: https://stackoverflow.com/users/1071486/aymeric-beaumet
   x: https://x.com/aymericbeaumet
   xHandle: aymericbeaumet
-  disqusShortname: aymericbeaumet
-  utterancesRepo: aymericbeaumet/comments
-  menu:
-    - name: posts
-      url: /posts
-      section: posts
-    - name: talks
-      url: /talks
-      section: talks
-    - name: projects
-      url: /projects
-      section: projects

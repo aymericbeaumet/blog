@@ -1,0 +1,7 @@
+{{- /* Static page links carry the reader mode even when JavaScript is disabled. */ -}}
+{{- $parts := split . "#" -}}
+{{- $path := index $parts 0 -}}
+{{- $query := cond (in $path "?") "&mode=apache" "?mode=apache" -}}
+{{- $fragment := "" -}}
+{{- if gt (len $parts) 1 -}}{{- $fragment = printf "#%s" (delimit (after 1 $parts) "#") -}}{{- end -}}
+{{- return (printf "%s%s%s" $path $query $fragment) -}}

@@ -1,71 +1,22 @@
 {{ define "main" }}
-	{{ $author := .Site.Params.author }}
-	{{ $profile := resources.Get "images/aymeric-beaumet-profile.png" }}
-	{{ $profilePicture := partial "production-picture.html" (dict "image" $profile "width" 24 "height" 24 "alt" (printf "%s — author" $author) "loading" "lazy") }}
-	{{ $image := partial "hero-image.html" . }}
-
-	<article class="content-page">
-		<header>
-			<h1>{{ if .Draft }}[DRAFT] {{ end }}{{ .Title }}</h1>
-
-			<ul class="post-info"><li>
-					<a href="{{ "/" | relURL }}">
-						<div class="profile-small" aria-hidden="true">
-							{{ $profilePicture | safeHTML }}
-						</div>{{ $author }}
-					</a>
-				</li><li><span aria-hidden="true">・</span>&nbsp;{{ partial "date.html" . }}</li><li><span aria-hidden="true">・</span>&nbsp;{{ partial "duration.html" . }}</li>
-
-				{{- with .Params.github -}}<li><span aria-hidden="true">・</span>&nbsp;<a href="https://github.com/{{ . }}" title="Browse source code on GitHub" target="_blank" rel="nofollow noopener noreferrer">{{ partial "icon.html" "github" | strings.TrimSpace | safeHTML }}&nbsp; github</a></li>{{- end -}}
-				{{- with .Params.youtube -}}<li><span aria-hidden="true">・</span>&nbsp;<a href="{{ . }}" title="Watch on YouTube" target="_blank" rel="nofollow noopener noreferrer">{{ partial "icon.html" "youtube" | strings.TrimSpace | safeHTML }}&nbsp; youtube</a></li>{{- end -}}
-				{{- with .Params.website -}}<li><span aria-hidden="true">・</span>&nbsp;<a href="{{ . }}" title="Open website" target="_blank" rel="nofollow noopener noreferrer">{{ partial "icon.html" "website" | strings.TrimSpace | safeHTML }}&nbsp; website</a></li>{{- end -}}
-			</ul>
-
-			{{ with .Params.tags }}
-				<ul class="page-tags">{{ range . }}<li>{{ partial "tag-link.html" . }}</li>{{ end }}</ul>
-			{{ end }}
-
-			{{ with $image }}
-				{{ $alt := "hero image" }}
-				{{ if $.Params.website }}{{ $alt = "website preview" }}{{ else if $.Params.github }}{{ $alt = "github preview" }}{{ else if $.Params.youtube }}{{ $alt = "youtube preview" }}{{ else if $.Params.unsplash }}{{ $alt = "unsplash preview" }}{{ end }}
-				{{ $heroPicture := partial "production-picture.html" (dict "image" . "width" 600 "height" 300 "alt" $alt "loading" "eager" "fetchpriority" "high") }}
-				<figure class="hero">
-					{{ if $.Params.website }}
-						<a href="{{ $.Params.website }}" title="{{ $.Params.website }}" target="_blank" rel="nofollow noopener noreferrer">{{ $heroPicture | safeHTML }}</a>
-					{{ else if $.Params.github }}
-						<a href="https://github.com/{{ $.Params.github }}" title="https://github.com/{{ $.Params.github }}" target="_blank" rel="nofollow noopener noreferrer">{{ $heroPicture | safeHTML }}</a>
-					{{ else if $.Params.youtube }}
-						<a href="{{ $.Params.youtube }}" title="{{ $.Params.youtube }}" target="_blank" rel="nofollow noopener noreferrer">{{ $heroPicture | safeHTML }}</a>
-					{{ else if $.Params.unsplash }}
-						<a href="{{ $.Params.unsplash }}" title="Credit: {{ $.Params.unsplash }}" target="_blank" rel="nofollow noopener noreferrer">{{ $heroPicture | safeHTML }}</a>
-					{{ else }}
-						{{ $heroPicture | safeHTML }}
-					{{ end }}
-				</figure>
-			{{ end }}
-		</header>
-
-		<div class="post-content">
-			{{ .Content }}
-		</div>
-
-		<aside>
-			{{ $attachments := .Resources.Match "*--*" }}
-			{{ with $attachments }}
-				<section class="attachments">
-					<h1 id="attachments"><a href="#attachments" aria-label="attachments permalink" class="anchor before">{{ partial "icon.html" "link" }}</a>Attachments</h1>
-					<ul>
-						{{- range . -}}
-							{{- $name := index (last 1 (split .Name "--")) 0 -}}
-							<li><a href="{{ .RelPermalink }}" title="Click to download"><svg aria-hidden="true" focusable="false" data-prefix="far" data-icon="floppy-disk" class="svg-inline--fa fa-floppy-disk " role="img" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512" width="32px" height="32px"><path fill="currentColor" d="M224 256c-35.2 0-64 28.8-64 64c0 35.2 28.8 64 64 64c35.2 0 64-28.8 64-64C288 284.8 259.2 256 224 256zM433.1 129.1l-83.9-83.9C341.1 37.06 328.8 32 316.1 32H64C28.65 32 0 60.65 0 96v320c0 35.35 28.65 64 64 64h320c35.35 0 64-28.65 64-64V163.9C448 151.2 442.9 138.9 433.1 129.1zM128 80h144V160H128V80zM400 416c0 8.836-7.164 16-16 16H64c-8.836 0-16-7.164-16-16V96c0-8.838 7.164-16 16-16h16v104c0 13.25 10.75 24 24 24h192C309.3 208 320 197.3 320 184V83.88l78.25 78.25C399.4 163.2 400 164.8 400 166.3V416z"></path></svg>{{ $name }}</a></li>
-						{{- end -}}
-					</ul>
-				</section>
-			{{ end }}
-
-			<section class="comments">
-				{{ partial "comments.html" . }}
-			</section>
-		</aside>
-	</article>
+  <article class="content-page">
+    <p class="workspace-path">{{ with .Parent }}<a href="{{ partial "apache-url.html" .RelPermalink }}" rel="up">~aymeric{{ .RelPermalink }}</a>{{ end }}{{ path.Base .File.Path }}</p>
+    <header>
+      <h1>{{ if .Draft }}[Draft] {{ end }}{{ .Title }}</h1>
+      <ul class="reader-info">
+        <li><a href="{{ partial "apache-url.html" site.Home.RelPermalink }}">{{ site.Params.author }}</a></li>
+        <li>{{ partial "date.html" . }}</li>
+        {{ with partialCached "article-info.html" . .Path }}<li>{{ .kind }}</li><li>{{ .minutes }} min read</li>{{ end }}
+        {{ with .Params.timeToWatch }}<li>{{ . }} min watch</li>{{ end }}
+      </ul>
+      {{ with .GetTerms "tags" }}
+        <ul class="page-tags" aria-label="Tags">{{ range . }}<li><a href="{{ partial "apache-url.html" .RelPermalink }}">#{{ .LinkTitle }}</a></li>{{ end }}</ul>
+      {{ end }}
+    </header>
+    <div class="reader-content">{{ .Content }}</div>
+    <footer class="reader-info">
+      <a href="{{ partial "source-link.html" . }}" target="_blank" rel="noopener noreferrer">Markdown source on GitHub</a>
+      <a href="{{ "feed.xml" | relURL }}" target="_blank" rel="noopener noreferrer">Subscribe via RSS</a>
+    </footer>
+  </article>
 {{ end }}

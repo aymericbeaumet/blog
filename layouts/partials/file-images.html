@@ -1,0 +1,15 @@
+{{- $images := slice -}}
+{{- $dir := path.Dir (partial "file-path.html" .) -}}
+{{- range findRESubmatch `!\[([^\]]*)\]\(([^) ]+)\)` .RawContent -}}
+  {{- $path := path.Join $dir (index . 2) -}}
+  {{- $alt := index . 1 -}}
+  {{- with resources.Get $path -}}
+    {{- $asset := partialCached "workspace-asset.html" . .Name -}}
+    {{- with $asset.previewUrl -}}
+      {{- $images = $images | append (merge $asset (dict "sourceUrl" $asset.url "url" . "alt" $alt)) -}}
+    {{- end -}}
+  {{- else -}}
+    {{- errorf "Missing workspace image %s" $path -}}
+  {{- end -}}
+{{- end -}}
+{{- return $images -}}

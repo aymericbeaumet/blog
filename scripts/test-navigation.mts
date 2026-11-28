@@ -1,0 +1,371 @@
+import assert from 'node:assert/strict';
+import type { Browser, Page } from 'playwright';
+import { gridPoint } from './grid-point.mts';
+import { captureWorker, nativeAssertions } from './test-markdown.mts';
+
+const article = 'notes/2022-07-23-faster-git-clones-with-sparse-checkouts.md';
+const articleRoute = '/' + article;
+const talk = 'talks/2018-11-20-automatic-persisted-queries-why-does-it-matter.md';
+const talkRoute = '/' + talk;
+const image =
+	'assets/prevent-chromedp-chromium-zombie-processes-from-stacking--activity-monitor.png';
+
+function editorFile(page: Page, path: string) {
+	return page.waitForFunction(
+		(expected) =>
+			document.body.matches('.editing') &&
+			document.body.dataset.activeFile === expected &&
+			!!document.querySelector('.nvim-grid textarea'),
+		path,
+		{ timeout: 10000 },
+	);
+}
+
+export async function testNavigation(browser: Browser, base: string) {
+	const context = await browser.newContext({
+		viewport: { width: 1390, height: 950 },
+		reducedMotion: 'reduce',
+		serviceWorkers: 'block',
+	});
+	const page = await context.newPage();
+	await page.addInitScript(captureWorker);
+	const native = nativeAssertions(page);
+	const errors: string[] = [];
+	page.on('pageerror', (error) => errors.push(error.message));
+	await context.route('https://beside.com/**', (route) =>
+		route.fulfill({ contentType: 'text/html', body: 'Beside' }),
+	);
+	await context.route('https://github.com/**', (route) =>
+		route.fulfill({ contentType: 'text/html', body: 'Source' }),
+	);
+	const click = async (text: string, button: 'left' | 'right' = 'left') => {
+		await page.mouse.click(...(await gridPoint(page, text)), { button });
+	};
+	const modifierClick = async (text: string, modifier: 'Shift' | 'Meta') => {
+		await page.keyboard.down(modifier);
+		try {
+			await click(text);
+		} finally {
+			await page.keyboard.up(modifier);
+		}
+	};
+	async function popup(click: () => Promise<void>, expected: string, file?: string) {
+		const original = page.url();
+		const [tab] = await Promise.all([context.waitForEvent('page', { timeout: 4500 }), click()]);
+		try {
+			await tab.waitForURL(expected, { timeout: 6500, waitUntil: 'commit' });
+			if (file) await editorFile(tab, file);
+			assert.equal(await tab.evaluate(() => window.opener === null), true);
+			assert.equal(page.url(), original);
+			assert.ok(await page.locator('body.editing .nvim-grid').isVisible());
+		} finally {
+			await tab.close();
+			await page.bringToFront();
+		}
+	}
+	await page.addInitScript(() => {
+		new MutationObserver(() => {
+			if (document.querySelector('#boot-screen[open]'))
+				sessionStorage.setItem('navigation-boot-shown', 'yes');
+		}).observe(document, { subtree: true, attributes: true, attributeFilter: ['open'] });
+		// Record a hand-off to the mail application, which no test machine provides.
+		const mail: string[] = [];
+		Reflect.set(window, 'mailLinks', mail);
+		const follow = HTMLAnchorElement.prototype.click;
+		HTMLAnchorElement.prototype.click = function () {
+			if (this.protocol === 'mailto:') mail.push(this.href);
+			else follow.call(this);
+		};
+	});
+
+	let release: () => void = () => {};
+	// Browser chrome takes the color of the surface that covers the page.
+	const themeColor = () => page.locator('meta[name=theme-color]').getAttribute('content');
+	try {
+		await page.goto(base);
+		await editorFile(page, 'README.md');
+		assert.equal(await themeColor(), '#181a1b');
+		await native(
+			"require('blog_workspace').open('notes/2018-02-14-behold-z-the-unsung-jewel-that-rethinks-shell-navigation.md')",
+		);
+		const go = page.locator('.nvim-link').filter({ hasText: 'Go philosophy' });
+		await context.route('https://go.dev/**', (route) =>
+			route.fulfill({ body: 'Go workspace layout' }),
+		);
+		await popup(
+			() => go.click({ timeout: 2500 }),
+			'https://go.dev/wiki/GOPATH#gopath-development-mode',
+		);
+		await native(
+			"require('blog_workspace').open('notes/2021-02-13-prevent-chromedp-chromium-zombie-processes-from-stacking.md');vim.fn.search('^_TLDR');vim.cmd('normal! zt')",
+		);
+		const jump = page.locator('.nvim-link[title="#the-solution"]').first();
+		await jump.waitFor();
+		assert.match(
+			await jump.evaluate((node) => node.parentElement.textContent),
+			/jump to the end of this note\./,
+		);
+		await jump.click();
+		await page.waitForURL((url) => url.hash === '#the-solution');
+		assert.equal(await native('return vim.api.nvim_get_current_line()'), '### The solution');
+		await native(
+			"require('blog_workspace').open('link-wrap.md');vim.api.nvim_buf_set_lines(0,0,-1,false,{...});vim.cmd('redraw!')",
+			'_TLDR: if you are looking for the solution, jump to the [end of this note](#the-solution)._',
+		);
+		await jump.waitFor();
+		assert.doesNotMatch(await page.locator('.nvim-grid').innerText(), /\]\(#the-solution\)/);
+		const fragments = await page.locator('.nvim-link[title="#the-solution"]').allTextContents();
+		assert.ok(
+			fragments.every((text) => !text.endsWith('  ')),
+			'Wrap padding is outside the link.',
+		);
+		await native("require('blog_workspace').open('README.md')");
+		await editorFile(page, 'README.md');
+		await popup(() => click('Beside'), 'https://beside.com/');
+		await popup(() => click('Subscribe via RSS'), base + '/feed.xml');
+		// A mail link opens an application. It must not leave an empty tab behind.
+		const tabs = context.pages().length;
+		const home = page.url();
+		await click('Email');
+		await page.waitForFunction(() => Reflect.get(window, 'mailLinks').length > 0);
+		assert.deepEqual(await page.evaluate(() => Reflect.get(window, 'mailLinks')), [
+			'mailto:hi@aymericbeaumet.com',
+		]);
+		assert.equal(context.pages().length, tabs);
+		assert.equal(page.url(), home);
+		await popup(() => modifierClick('2022-07-23', 'Meta'), base + articleRoute, article);
+		// A picture is named on its folder's page, which any reload can open.
+		const imageUrl = new URL('/assets/', base);
+		imageUrl.hash = new URLSearchParams({ file: image }).toString();
+		await click('› assets');
+		await popup(() => modifierClick(' prevent-chromedp-', 'Shift'), imageUrl.href, image);
+		await click(' prevent-chromedp-');
+		await editorFile(page, image);
+		await page.waitForURL(imageUrl.href);
+		await page.goBack();
+		await editorFile(page, 'README.md');
+
+		const menu = async () => {
+			await click('2022-07-23', 'right');
+			await page.waitForFunction(
+				() => {
+					const text = document.querySelector('.nvim-grid')?.textContent;
+					return text?.includes('File Actions') && text.includes('INSERT');
+				},
+				null,
+				{ timeout: 3500 },
+			);
+			const grid = await page.locator('.nvim-grid').innerText();
+			for (const choice of ['Open in New Tab', 'View Source on GitHub', 'Copy Link', 'Copy Path'])
+				assert.ok(grid.includes(choice), choice);
+		};
+		if (browser.browserType().name() === 'chromium') {
+			await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: base });
+			for (const [option, expected] of [
+				['Copy Link', base + articleRoute],
+				['Copy Path', '~aymeric/' + article],
+			]) {
+				await menu();
+				await click(option);
+				await page.waitForFunction(
+					(label) => document.querySelector('#notice')?.textContent === label,
+					option === 'Copy Link' ? 'Link copied.' : 'Path copied.',
+					{ timeout: 3500 },
+				);
+				assert.equal(await page.evaluate(() => navigator.clipboard.readText()), expected);
+				await page.waitForFunction(
+					() => !document.querySelector('.nvim-grid')?.textContent?.includes('File Actions'),
+					null,
+					{ timeout: 3500 },
+				);
+			}
+		}
+		await menu();
+		await popup(
+			() => click('View Source on GitHub'),
+			'https://github.com/aymericbeaumet/blog/blob/main/~aymeric/' + article,
+		);
+		await page.waitForFunction(
+			() => !document.querySelector('.nvim-grid')?.textContent?.includes('File Actions'),
+			null,
+			{ timeout: 4000 },
+		);
+		await click('2018-11-20');
+		await editorFile(page, talk);
+		// PDF handling is browser-specific. Headless WebKit downloads it, while
+		// Chromium can display a viewer. Both must target a separate browsing context.
+		const pdf = base + '/assets/automatic-persisted-queries-why-does-it-matter--slides.pdf';
+		const [attachment, request] = await Promise.all([
+			context.waitForEvent('page', { timeout: 5000 }),
+			context.waitForEvent('request', {
+				predicate: (req) => req.isNavigationRequest() && req.url() === pdf,
+				timeout: 5000,
+			}),
+			page.locator('.nvim-link').filter({ hasText: 'slides.pdf' }).click(),
+		]);
+		assert.equal(request.frame().page(), attachment);
+		if (!attachment.isClosed()) await attachment.close();
+		await page.bringToFront();
+		assert.equal(page.url(), base + talkRoute);
+
+		const readerGate = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		await context.route(base + articleRoute, async (route) => {
+			if (route.request().resourceType() === 'fetch') await readerGate;
+			await route.continue();
+		});
+		const pending = page.waitForRequest(
+			(req) => req.url() === base + articleRoute && req.resourceType() === 'fetch',
+			{ timeout: 5000 },
+		);
+		await click('2022-07-23');
+		await pending;
+		await editorFile(page, article);
+		await page.goBack();
+		await editorFile(page, talk);
+		assert.equal(page.url(), base + talkRoute);
+		await page.goForward();
+		await editorFile(page, article);
+		assert.equal(page.url(), base + articleRoute);
+		release();
+
+		await click('README.md');
+		await editorFile(page, 'README.md');
+		// The home page links the index of each folder, which describes its entries.
+		await click('Notes');
+		await editorFile(page, 'notes/NOTES.md');
+		assert.equal(page.url(), base + '/notes/NOTES.md');
+		await click('Faster git clones with sparse checkouts');
+		await editorFile(page, article);
+		// The address of the folder itself still lists it.
+		await native("require('blog_workspace').open('notes/')");
+		await editorFile(page, 'notes/');
+		assert.equal(page.url(), base + '/notes/');
+		await click('2022-07-23');
+		await editorFile(page, article);
+
+		// A full-document Back should reattach (or restore the browser's cached page)
+		// with the real motion preference enabled, without opening the login dialog.
+		await page.emulateMedia({ reducedMotion: 'no-preference' });
+		await context.route(base + '/navigation-away', (route) =>
+			route.fulfill({ contentType: 'text/html', body: 'Another document' }),
+		);
+		await page.goto(base + '/navigation-away');
+		await page.goBack();
+		await editorFile(page, article);
+		assert.equal(await page.evaluate(() => sessionStorage.getItem('navigation-boot-shown')), null);
+		// The explicit mode travels with the URL and never changes plain-URL startup.
+		await page.emulateMedia({ reducedMotion: 'reduce' });
+		await page.locator('.nvim-grid textarea').focus();
+		await page.keyboard.insertText(':Apache');
+		await page.keyboard.press('Enter');
+		await page.waitForURL(base + articleRoute + '?mode=apache');
+		assert.match(await page.locator('#reader').innerText(), /Sparse checkouts/);
+		assert.equal(await page.getByText('Open Neovim', { exact: true }).count(), 0);
+		assert.equal(await themeColor(), '#ffffff');
+		assert.deepEqual(await page.locator('.page-tags a').allInnerTexts(), ['#git', '#performance']);
+		let runtimeRequests = 0;
+		page.on('request', (req) => {
+			if (/\/(?:workspace\/catalog\.|nvim\/|js\/nvim\.)/.test(new URL(req.url()).pathname))
+				runtimeRequests++;
+		});
+		await page.goto(base + '/notes/?mode=apache');
+		const name = article.split('/').pop();
+		await page.getByRole('link', { name, exact: true }).click();
+		await page.waitForURL(base + articleRoute + '?mode=apache');
+		await page.reload();
+		assert.equal(await page.locator('.nvim-grid, #boot-screen[open]').count(), 0);
+		assert.equal(runtimeRequests, 0);
+		await page.goto(base + articleRoute);
+		await editorFile(page, article);
+		await page.goto(base + '/?mode=apache');
+		await page.getByRole('link', { name: 'README.md', exact: true }).click();
+		await page.waitForURL(
+			(url) => url.searchParams.get('mode') === 'apache' && url.pathname === '/README.md',
+		);
+		assert.ok(await page.locator('#reader .reader-content').isVisible());
+		const email = page.locator('#reader a[href^="mailto:"]');
+		assert.equal(await email.getAttribute('target'), null);
+		assert.equal(
+			await page.locator('#reader a[href^="https://github.com/"]').first().getAttribute('target'),
+			'_blank',
+		);
+		// Even a browser that previously saved the old preference defaults to Neovim.
+		await page.evaluate(() => {
+			localStorage.setItem('ab.workspace.view', 'directory');
+			history.replaceState(null, '', '/');
+		});
+		await page.reload();
+		await editorFile(page, 'README.md');
+		for (const legacy of [
+			'/faster-git-clones-with-sparse-checkouts/',
+			'/fastergitcloneswithsparsecheckouts/',
+			'/posts/2022-07-23-faster-git-clones-with-sparse-checkouts.md',
+			'/posts/faster-git-clones-with-sparse-checkouts.md',
+			'/posts/faster-git-clones-with-sparse-checkouts/',
+		]) {
+			await page.goto(base + legacy);
+			await editorFile(page, article);
+			assert.equal(page.url(), base + articleRoute);
+		}
+		await page.goto(base + '/posts/?mode=apache');
+		await page.waitForURL(base + '/notes/?mode=apache');
+		assert.equal(await page.locator('h1').innerText(), 'Index of ~aymeric/notes/');
+		await page.goto(
+			base + '/posts/faster-git-clones-with-sparse-checkouts.md?mode=apache#sparse-checkouts',
+		);
+		await page.waitForURL(base + articleRoute + '?mode=apache#sparse-checkouts');
+		await page.goto(base + '/projects/');
+		await editorFile(page, 'projects/');
+		await page.waitForFunction(() => document.activeElement?.matches('.nvim-grid textarea'));
+		assert.ok(!(await page.locator('.nvim-grid').innerText()).includes('projects/index.md'));
+		await page.goto(base + '/projects/missing-file.md');
+		await editorFile(page, 'projects/');
+		assert.equal(page.url(), base + '/projects/');
+		await page.goto(base + '/never-published.md');
+		await editorFile(page, 'README.md');
+		assert.equal(page.url(), base + '/');
+		for (const fragment of ['directory=..', '%']) {
+			await page.goto(base + '/README.md#' + fragment);
+			await page.waitForFunction(() => document.activeElement?.matches('.nvim-grid textarea'));
+			assert.equal(await page.locator('body').getAttribute('data-active-file'), 'README.md');
+		}
+		const response = await page.goto(base + '/projects/missing-file.md?mode=apache');
+		assert.equal(response.status(), 404);
+		assert.equal(await page.locator('h1').innerText(), 'File not found');
+		const movedEdits = [
+			['posts/2022-07-23-faster-git-clones-with-sparse-checkouts.md', article],
+			[
+				'posts/developers-please-nurture-your-coding-experience.md',
+				'notes/2022-08-19-developers-please-nurture-your-coding-experience.md',
+			],
+		];
+		await page.evaluate((edits) => {
+			for (const [path] of edits)
+				localStorage.setItem('aymeric.nvim.file.v1/' + path, '# Private edit of ' + path);
+		}, movedEdits);
+		await page.goto(base + '/#file=' + encodeURIComponent(movedEdits[0][0]));
+		await editorFile(page, article);
+		assert.equal(page.url(), base + articleRoute);
+		await page.waitForFunction(() =>
+			document.querySelector('.nvim-grid')?.textContent.includes('Private edit of posts/'),
+		);
+		for (const [oldPath, newPath] of movedEdits) {
+			assert.deepEqual(
+				await page.evaluate(
+					(paths) => paths.map((path) => localStorage.getItem('aymeric.nvim.file.v1/' + path)),
+					[oldPath, newPath],
+				),
+				[null, '# Private edit of ' + oldPath],
+			);
+		}
+		assert.deepEqual(errors, []);
+		console.log(
+			'Mouse links, separate tabs, explorer actions and network-independent editor history passed.',
+		);
+	} finally {
+		release();
+		await context.close();
+	}
+}

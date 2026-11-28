@@ -1,0 +1,37 @@
+{{- $path := strings.TrimPrefix "/" .Name -}}
+{{- if ne (path.Dir $path) "assets" }}{{ errorf "Workspace media must be in ~aymeric/assets: %s" $path }}{{ end -}}
+{{- $asset := dict "path" $path "url" .RelPermalink "size" (os.Stat (path.Join "~aymeric" .Name)).Size "mediaType" .MediaType.Type -}}
+{{- if reflect.IsImageResourceProcessable . -}}
+  {{- /* Twice the pixels of a figure in the editor, for dense screens. */ -}}
+  {{- $scaled := .Fit "1440x960 webp q78" -}}
+  {{- $preview := resources.Copy (printf "media/%s.webp" (path.BaseName .Name)) $scaled | fingerprint -}}
+  {{- $asset = merge $asset (dict "previewUrl" $preview.RelPermalink "width" $scaled.Width "height" $scaled.Height) -}}
+{{- else if eq .MediaType.Type "image/svg+xml" -}}
+  {{- $parsed := try (transform.Unmarshal (dict "format" "xml") .Content) -}}
+  {{- if not $parsed.Err -}}
+    {{- $svg := cond (reflect.IsMap $parsed.Value) $parsed.Value (dict) -}}
+    {{- $width := 300.0 -}}{{- $height := 150.0 -}}
+    {{- $box := findRE `[-+]?(?:[0-9]*\.)?[0-9]+(?:[eE][-+]?[0-9]+)?` (index $svg "-viewBox" | default "") -}}
+    {{- if eq (len $box) 4 -}}
+      {{- $width = float (index $box 2) -}}{{- $height = float (index $box 3) -}}
+    {{- end -}}
+    {{- $w := findRESubmatch `^([0-9]*\.?[0-9]+)(?:px)?$` (index $svg "-width" | default "") -}}
+    {{- $h := findRESubmatch `^([0-9]*\.?[0-9]+)(?:px)?$` (index $svg "-height" | default "") -}}
+    {{- $ratio := div (math.Max 1 $width) (math.Max 1 $height) -}}
+    {{- with $w -}}
+      {{- $width = float (index . 0 1) -}}
+      {{- if and (not $h) (eq (len $box) 4) }}{{ $height = div $width $ratio }}{{ end -}}
+    {{- end -}}
+    {{- with $h -}}
+      {{- $height = float (index . 0 1) -}}
+      {{- if and (not $w) (eq (len $box) 4) }}{{ $width = mul $height $ratio }}{{ end -}}
+    {{- end -}}
+    {{- $asset = merge $asset (dict "previewUrl" .RelPermalink "width" (math.Max 1 $width) "height" (math.Max 1 $height)) -}}
+  {{- end -}}
+{{- else if in (slice "image/x-icon" "image/vnd.microsoft.icon") .MediaType.Type -}}
+  {{- /* An ICO directory starts at byte 6. A zero dimension represents 256 pixels. */ -}}
+  {{- if ge (len .Content) 22 -}}
+    {{- $asset = merge $asset (dict "previewUrl" .RelPermalink "width" (index .Content 6 | default 256) "height" (index .Content 7 | default 256)) -}}
+  {{- end -}}
+{{- end -}}
+{{- return $asset -}}

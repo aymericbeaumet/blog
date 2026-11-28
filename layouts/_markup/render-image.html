@@ -1,0 +1,16 @@
+{{- $path := path.Clean (path.Join (path.Dir (partial "file-path.html" .Page)) .Destination) -}}
+{{- $images := where (partialCached "file-images.html" .Page .Page.RelPermalink) "path" $path -}}
+{{- if $images -}}
+  {{- $image := index $images 0 -}}
+  {{- if .IsBlock }}<figure><a href="{{ $image.sourceUrl }}?raw=1" target="_blank" rel="noopener noreferrer">{{ end -}}
+  <img src="{{ $image.url }}" alt="{{ $.PlainText }}" width="{{ $image.width }}" height="{{ $image.height }}" decoding="async" loading="lazy">
+  {{- if .IsBlock -}}
+    </a>
+    {{- with .PlainText }}<figcaption>{{ . }}</figcaption>{{ end -}}
+    </figure>
+  {{- end -}}
+{{- else if eq (path.Dir $path) "assets" -}}
+  {{- with resources.Get $path -}}
+    <a href="{{ .RelPermalink }}" target="_blank" rel="noopener noreferrer">{{ $.PlainText | default (path.Base $path) }}</a>
+  {{- end -}}
+{{- end -}}

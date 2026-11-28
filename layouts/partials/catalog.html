@@ -1,0 +1,56 @@
+{{- $files := slice -}}
+{{- $routes := partialCached "legacy-routes.html" . -}}
+{{- range .Pages.ByDate.Reverse -}}
+  {{- if .IsHome }}{{ continue }}{{ end -}}
+  {{- $path := partial "file-path.html" . -}}
+  {{- $dir := path.Dir $path -}}
+  {{- $images := partialCached "file-images.html" . .RelPermalink -}}
+  {{- $text := printf "# %s\n\n" .Title -}}
+  {{- $authored := .IsPage -}}
+  {{- $attachments := slice -}}
+  {{- if $authored -}}
+    {{- $text = readFile (path.Join "~aymeric" $path) -}}
+    {{- range findRESubmatch `(?m)\[[^\]]+\](?:\(|:[ \t]+)([^)[:space:]]+\.(?:pdf|tgz))(?:\)|$)` .RawContent -}}
+      {{- $file := path.Join $dir (index . 1) -}}
+      {{- with resources.Get $file -}}
+        {{- $attachments = $attachments | append (partialCached "workspace-asset.html" . .Name) -}}
+      {{- else -}}
+        {{- errorf "Missing workspace attachment %s" $file -}}
+      {{- end -}}
+    {{- end -}}
+  {{- else if ne .Kind "section" -}}
+    {{- $pages := .Pages.ByDate.Reverse -}}
+    {{- if eq .Kind "taxonomy" }}{{ $pages = .Pages.ByTitle }}{{ end -}}
+    {{- range $pages -}}
+      {{- $target := partial "file-path.html" . -}}
+      {{- $relative := cond (eq $dir (path.Dir $target)) (path.Base $target) (printf "../%s" $target) -}}
+      {{- $text = printf "%s- [%s](%s)\n" $text .Title $relative -}}
+    {{- end -}}
+  {{- end -}}
+  {{- $record := dict "path" $path "url" (partial "workspace-url.html" .) "title" .Title "section" .Section "date" (cond .Date.IsZero "" (.Date.Format "2006-01-02")) "text" $text "images" $images "attachments" $attachments "generated" (not $authored) "directory" (eq .Kind "section") -}}
+  {{- if eq $path "README.md" -}}
+    {{- $assets := slice -}}
+    {{- range resources.Match "assets/*" -}}
+      {{- $assets = $assets | append (partialCached "workspace-asset.html" . .Name) -}}
+    {{- end -}}
+    {{- $record = merge $record (dict "assets" $assets) -}}
+  {{- end -}}
+  {{- if $authored -}}
+    {{- $record = merge $record (dict "sourceUrl" (partial "source-link.html" .)) -}}
+    {{- with partialCached "article-info.html" . .Path -}}
+      {{- $record = merge $record (dict "article" .) -}}
+    {{- end -}}
+  {{- end -}}
+  {{- $aliases := index $routes $path | default slice -}}
+  {{- if eq $path "README.md" }}{{ $aliases = slice "/" }}{{ end -}}
+  {{- $record = merge $record (dict "aliases" $aliases) -}}
+  {{- $page := . -}}
+  {{- with index $routes $path -}}
+    {{- $redirect := partial "legacy-redirect.html" $page -}}
+    {{- range . }}{{ (resources.FromString (path.Join (strings.Trim . "/") "index.html") (string $redirect)).Publish }}{{ end -}}
+    {{- $undated := path.Join $dir (replaceRE `^\d{4}-\d{2}-\d{2}-` "" (path.Base $path)) -}}
+    {{- if and $authored (ne $path $undated) }}{{ $record = merge $record (dict "legacyPath" $undated) }}{{ end -}}
+  {{- end -}}
+  {{- $files = $files | append $record -}}
+{{- end -}}
+{{- return (resources.FromString "workspace/catalog.json" ($files | jsonify) | fingerprint) -}}
