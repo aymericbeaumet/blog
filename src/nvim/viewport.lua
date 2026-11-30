@@ -8,6 +8,10 @@ local function height(win, opts)
   return api.nvim_win_text_height(win, opts).all
 end
 
+local function fade_rows(info)
+  return math.min(4, info.height - 1)
+end
+
 -- Cache the full rendered height and count only the lines crossed by a scroll.
 -- Neovim includes wrapped text and virtual rows in the same coordinate system.
 local function measure(win)
@@ -92,6 +96,10 @@ local function update()
     state.fraction = range == 0 and 1 or math.min(1, offset/range)
     state.visible = math.min(1, info.height/math.max(1, cache.total))
     if range > 0 then
+      local buf = api.nvim_win_get_buf(win)
+      if offset > 0 and vim.bo[buf].filetype == 'markdown' and not vim.b[buf].blog_editing_source then
+        state.fade = {column=info.wincol-1, width=info.width, rows=fade_rows(info)}
+      end
       state.thumbRows = math.max(1, math.min(info.height-1, math.floor(info.height*state.visible+0.5)))
       local offset_rows = math.floor((info.height-state.thumbRows)*state.fraction+0.5)
       draw_thumb(state.top + offset_rows, state.endColumn-1, state.thumbRows)
@@ -109,6 +117,19 @@ function M.progress(win)
   if not last or last.win ~= win then return 0 end
   if last.state.fraction >= 1 then return 100 end
   return math.floor(last.state.fraction * 100)
+end
+
+-- Set the cursor first: moving it after the scroll can discard the offset
+-- within a wrapped paragraph at the top of the last screen.
+function M.jump_to_row(row)
+  local win = api.nvim_get_current_win()
+  api.nvim_win_set_cursor(win, {row, 0})
+  vim.cmd('normal! zt')
+  local info, range, offset = measure(win)
+  local target = math.max(0, math.min(range, offset - fade_rows(info)))
+  if offset > target then
+    vim.cmd.normal({args={(offset - target) .. string.char(25)}, bang=true})
+  end
 end
 
 function M.seek(fraction)

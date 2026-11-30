@@ -1,5 +1,6 @@
 ---
 title: "Dotfiles: my configuration files"
+description: "Aymeric Beaumet’s personal configuration for Neovim, tmux, and zsh, used on macOS and tested on Linux. Includes the source files."
 category: project
 tags: [dotfiles, nvim, tmux, zsh]
 date: 2011-01-01

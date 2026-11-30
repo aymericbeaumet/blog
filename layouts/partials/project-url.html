@@ -1,0 +1,8 @@
+{{- $url := "" -}}
+{{- if eq .Section "projects" -}}
+  {{- with .Params.github }}{{ $url = printf "https://github.com/%s" . }}{{ end -}}
+  {{- with .Params.website -}}
+    {{- if in (slice "http" "https") (urls.Parse .).Scheme }}{{ $url = . }}{{ end -}}
+  {{- end -}}
+{{- end -}}
+{{- return $url -}}

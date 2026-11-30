@@ -1,5 +1,6 @@
 import { connectSsh, guestHost, sshDestination, wait } from './terminal.ts';
 import { matrixSignOff } from './matrix.ts';
+export { visitMatrix } from './matrix.ts';
 import type { ShellFileSystem } from '../../src/nvim/filesystem.ts';
 
 export interface ShellHost {

@@ -34,11 +34,14 @@ local function refresh()
     if vim.api.nvim_win_get_config(win).relative == '' or vim.b[buf].workspace_preview then
       local info = vim.fn.getwininfo(win)[1]
       local room = rooms[buf] or {width=stride, height=tallest}
-      -- A figure spans the text and leaves most of the window to it. An image
+      -- A figure is centered in the text column and leaves room for prose. An image
       -- opened on its own takes the window, between a blank row and its name.
       local alone = sources[buffer_name(buf)] ~= nil
       room.width = math.max(1, math.min(room.width, alone and stride or 80, info.width - info.textoff))
-      local limit = alone and info.height - 3 or math.min(14, math.floor(info.height * 0.45))
+      local limit = alone and info.height - 3 or tallest
+      if not alone and vim.b[buf].workspace_preview then
+        limit = math.min(14, math.floor(info.height * 0.45))
+      end
       room.height = math.max(3, math.min(room.height, limit))
       rooms[buf] = room
     end
@@ -54,6 +57,7 @@ local function refresh()
       local keep, occurrences = {}, {}
       local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
       local opening = require('blog.markdown').first_row(buf)
+      local article = vim.b[buf].blog_article
       for index, line in ipairs(lines) do
         local label, ref = line:match('!%[([^%]]*)%]%(([^%)]+)%)')
         local path = sources[name] and index == 1 and name or
@@ -67,6 +71,7 @@ local function refresh()
           if img then
             -- The browser links a picture that has its own alternative text.
             img.browser_alt = label
+            img.browser_link = label and article and article.projectUrl
             img.caption = label or sources[path].alt
             img.text_width = room.width
             img.figure = nil
@@ -79,7 +84,8 @@ local function refresh()
             -- Enlarging a preview past its own pixels would only blur it.
             local source = sources[path]
             img:render({x=0, y=index-1,
-              width=math.min(room.width, math.ceil(source.width / cell.width)),
+              width=math.min(label and math.max(1, math.floor(room.width * 0.75)) or room.width,
+                math.ceil(source.width / cell.width)),
               height=math.min(room.height, math.ceil(source.height / cell.height))})
             keep[id] = img
           end
@@ -167,9 +173,9 @@ local function browser_backend()
     end
     slot.mark = vim.api.nvim_buf_set_extmark(img.buffer, state.extmarks_namespace, row, 0, mark)
     require('blog.viewport').invalidate()
-    if changed or img.browser_alt ~= slot.alt then
-      vim.rpcnotify(channel,'workspace_image_layout',slot.number,sources[img.original_path].path,width,height,img.browser_alt)
-      slot.width,slot.height,slot.alt = width,height,img.browser_alt
+    if changed or img.browser_alt ~= slot.alt or img.browser_link ~= slot.link then
+      vim.rpcnotify(channel,'workspace_image_layout',slot.number,sources[img.original_path].path,width,height,img.browser_alt,img.browser_link)
+      slot.width,slot.height,slot.alt,slot.link = width,height,img.browser_alt,img.browser_link
     end
     img.is_rendered=true
     state.images[img.id]=img

@@ -28,6 +28,7 @@ const imageStride = 128,
 	imageHeight = 48;
 const interactions = new Map([
 	['BlogHomePath', 'nvim-action'],
+	['BlogArticleTitle', 'nvim-article-title'],
 	['BlogPickerEntry', 'nvim-action'],
 	['WinSeparator', 'nvim-divider'],
 ]);
@@ -80,21 +81,48 @@ export function createGrid(
 	input.spellcheck = false;
 	input.style.cssText =
 		'position:absolute;opacity:0;width:1px;height:1em;min-height:0;padding:0;border:0;resize:none;font:inherit;';
+	const titleMeasure = document.createElement('canvas').getContext('2d');
+	if (titleMeasure) titleMeasure.font = '100px Georgia, serif';
 	const probe = document.createElement('span');
 	probe.style.cssText = 'display:inline-block;position:absolute;visibility:hidden;font:inherit;';
 	probe.textContent = '0'.repeat(64);
 	const rows = document.createElement('div');
 	rows.setAttribute('aria-hidden', 'true');
 	rows.style.display = 'grid';
-	rows.style.gridTemplateColumns = 'minmax(0, 1fr)';
-	rows.style.transformOrigin = 'top left';
 	screen.append(probe, rows, input);
 	host.append(screen);
 
-	const highlights = new Map<number, { css: string; url: string; interaction: string }>();
-	type RenderedSpan = { element: HTMLSpanElement; text: Text; css: string; url: string };
+	const highlights = new Map<
+		number,
+		{ css: string; url: string; interaction: string; section: string }
+	>();
+	type RenderedSpan = {
+		element: HTMLSpanElement;
+		text: Text;
+		css: string;
+		url: string;
+		section: string;
+	};
 	const rendered: RenderedSpan[][] = [];
+	const flashDuration = 650;
+	let flashedSections = new Set<string>();
+	let flashedAt = 0;
+	function updateSectionFlash(element: HTMLElement, section: string) {
+		element
+			.getAnimations()
+			.find((animation) => animation.id === 'section-flash')
+			?.cancel();
+		const elapsed = performance.now() - flashedAt;
+		if (!flashedSections.has(section) || elapsed >= flashDuration) return;
+		const accent = { color: '#fff', backgroundColor: '#39424d' };
+		const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+		const frames = reducedMotion ? [accent, accent] : [accent, { ...accent, offset: 0.4 }, {}];
+		const animation = element.animate(frames, { duration: flashDuration, easing: 'ease-out' });
+		animation.id = 'section-flash';
+		animation.currentTime = elapsed;
+	}
 	const imageSlots = new Map<number, number>();
+	const nonText = new Set<number>();
 	const imageRows: ImageRun[][] = [];
 	let onImages: ((rows: ImageFrame) => void) | undefined;
 	let imagesChanged = false;
@@ -105,9 +133,47 @@ export function createGrid(
 	let cursorRow = 0,
 		cursorCol = 0,
 		mode = 'normal';
-	let showNormalCursor = false;
 	let cellWidth = 9,
 		cellHeight = 22;
+	let waitingForLines = false;
+	let geometry:
+		| {
+				columns: number;
+				count: number;
+				naturalWidth: number;
+				fontSize: string;
+				pixelWidth: number;
+				pixelHeight: number;
+		  }
+		| undefined;
+	let appliedGeometry: typeof geometry;
+	function applyGeometry() {
+		if (
+			geometry === appliedGeometry ||
+			!geometry ||
+			geometry.columns !== width ||
+			geometry.count !== height
+		)
+			return;
+		appliedGeometry = geometry;
+		const { columns, count, naturalWidth, fontSize, pixelWidth, pixelHeight } = geometry;
+		// A transform resamples every glyph as the visitor drags the window.
+		// Keep its native advance and extend the last cell's paint to the edge.
+		cellWidth = naturalWidth;
+		cellHeight = pixelHeight / count;
+		host.style.setProperty('--grid-cell-width', cellWidth + 'px');
+		host.style.setProperty(
+			'--grid-remainder',
+			Math.max(0, pixelWidth - columns * cellWidth) + 'px',
+		);
+		rows.style.width = pixelWidth + 'px';
+		rows.style.gridTemplateColumns = columns * cellWidth + 'px';
+		rows.style.gridTemplateRows = `repeat(${count}, minmax(0, 1fr))`;
+		rows.style.height = pixelHeight + 'px';
+		rows.style.setProperty('--terminal-size', fontSize);
+		rows.style.fontSize = fontSize;
+		placeInput();
+	}
 	function size(): [columns: number, rows: number] {
 		const rect = probe.getBoundingClientRect();
 		if (!host.clientWidth || !host.clientHeight || !rect.width || !rect.height)
@@ -115,14 +181,15 @@ export function createGrid(
 		const naturalWidth = rect.width / 64;
 		const columns = Math.max(12, Math.floor(host.clientWidth / naturalWidth));
 		const count = Math.max(3, Math.floor(host.clientHeight / rect.height));
-		// Share the fractional cell at each edge across the line grid. Text,
-		// hit testing, the input caret and attached images use the same geometry.
-		cellWidth = host.clientWidth / columns;
-		cellHeight = host.clientHeight / count;
-		rows.style.width = columns * naturalWidth + 'px';
-		rows.style.gridAutoRows = rect.height + 'px';
-		rows.style.transform = `scale(${cellWidth / naturalWidth}, ${cellHeight / rect.height})`;
-		placeInput();
+		geometry = {
+			columns,
+			count,
+			naturalWidth,
+			fontSize: getComputedStyle(probe).fontSize,
+			pixelWidth: host.clientWidth,
+			pixelHeight: host.clientHeight,
+		};
+		if (!waitingForLines) applyGeometry();
 		return [columns, count];
 	}
 	function position(x: number, y: number): GridPosition {
@@ -179,7 +246,7 @@ export function createGrid(
 			previousId = 0,
 			previousCursor = false,
 			textRun = '';
-		let afterTreeEntry = false;
+		let treePath = '';
 		function writeSpan(
 			id: number,
 			cursor: boolean,
@@ -188,10 +255,20 @@ export function createGrid(
 			end: number,
 			wrapPadding = false,
 		) {
-			const attrs = highlights.get(id);
-			// Neovim stretches a breakable space to the window edge when a link
-			// wraps. Preserve those cells without extending the underline or hit area.
-			if (!wrapPadding && attrs?.interaction === 'nvim-link' && text.endsWith('  ')) {
+			let attrs = highlights.get(id);
+			const next =
+				start === 0 && !attrs?.interaction && !text.trim()
+					? highlights.get(grid[row][end]?.[1])
+					: undefined;
+			const inset = next?.interaction === 'nvim-tree-entry';
+			if (inset) attrs = next;
+			// Neovim stretches a breakable space to the window edge. Keep those
+			// cells outside the link's hit area and the heading's highlight.
+			if (
+				!wrapPadding &&
+				(attrs?.interaction === 'nvim-link' || attrs?.section) &&
+				text.endsWith('  ')
+			) {
 				const label = text.replace(/ +$/, '');
 				const paddingStart = end - (text.length - label.length);
 				if (label) writeSpan(id, cursor, label, start, paddingStart);
@@ -202,16 +279,23 @@ export function createGrid(
 			let css =
 				(attrs?.css ?? '') +
 				`;left:${(100 * start) / width}%;--run-width:${(100 * (end - start)) / width}%`;
+			if (attrs?.interaction === 'nvim-article-title' && titleMeasure) {
+				const advance = titleMeasure.measureText(text.trimEnd()).width;
+				if (advance) css += `;--title-fit:${(100 * (end - start)) / advance}ch`;
+			}
 			if (wrapPadding) css += ';text-decoration:none';
 			if (cursor)
 				css += mode.startsWith('insert')
 					? ';box-shadow:inset 2px 0 #f5b96c'
 					: ';background-color:#f5b96c;color:#181a1b';
-			const url = wrapPadding ? '' : (attrs?.url ?? '');
-			let interaction = wrapPadding ? '' : (attrs?.interaction ?? '');
-			// nvim-tree activates the full row, including the blank cells after the name.
-			if (afterTreeEntry && !interaction && !text.trim()) interaction = 'nvim-tree-space';
-			afterTreeEntry = interaction === 'nvim-tree-entry' || interaction === 'nvim-tree-space';
+			let url = wrapPadding ? '' : (attrs?.url ?? '');
+			let interaction = inset ? 'nvim-tree-space' : wrapPadding ? '' : (attrs?.interaction ?? '');
+			// nvim-tree activates the full row, including the inset and space after the name.
+			if (treePath && !interaction && !text.trim()) {
+				url = treePath;
+				interaction = 'nvim-tree-space';
+			}
+			treePath = interaction === 'nvim-tree-entry' || interaction === 'nvim-tree-space' ? url : '';
 			if (interaction === 'nvim-divider' && text !== '▏') {
 				interaction = /^▔+$/.test(text) ? 'nvim-row-divider' : '';
 			}
@@ -221,7 +305,7 @@ export function createGrid(
 				const textNode = document.createTextNode('');
 				element.append(textNode);
 				node.append(element);
-				span = { element, text: textNode, css: '', url: '' };
+				span = { element, text: textNode, css: '', url: '', section: '' };
 				spans.push(span);
 			}
 			if (span.css !== css) {
@@ -229,6 +313,12 @@ export function createGrid(
 				span.css = css;
 			}
 			if (span.element.className !== interaction) span.element.className = interaction;
+			const section = wrapPadding ? '' : (attrs?.section ?? '');
+			if (span.section !== section) {
+				if (flashedSections.has(section) || flashedSections.has(span.section))
+					updateSectionFlash(span.element, section);
+				span.section = section;
+			}
 			if (span.url !== url) {
 				if (url.startsWith('telescope:')) {
 					span.element.dataset.entry = url.slice('telescope:'.length);
@@ -242,17 +332,17 @@ export function createGrid(
 			}
 			if (span.text.data !== text) span.text.data = text;
 		}
-		const paintCursor = row === cursorRow && (showNormalCursor || !mode.startsWith('normal'));
+		const paintCursor = row === cursorRow && !mode.startsWith('normal');
 		for (let col = 0; col < width; col++) {
 			const cell = grid[row][col];
 			const text = cell?.[0] ?? ' ';
 			const id = cell?.[1] ?? 0;
 			// The image backend encodes source-cell coordinates in its virtual lines.
 			// A float or scroll removes exactly the cells covered in this frame.
-			const slot = imageSlots.get(id);
 			const offset = text.charCodeAt(0) - 0xe000;
-			const isImage = slot !== undefined && offset >= 0 && offset < imageStride * imageHeight;
-			if (isImage) {
+			const slot =
+				offset >= 0 && offset < imageStride * imageHeight ? imageSlots.get(id) : undefined;
+			if (slot !== undefined) {
 				const x = offset % imageStride,
 					y = Math.floor(offset / imageStride);
 				const last = runs[runs.length - 1];
@@ -274,7 +364,8 @@ export function createGrid(
 			}
 			previousId = id;
 			previousCursor = cursor;
-			textRun += isImage ? ' ' : text;
+			// Smooth scrolling uses NonText chevrons in the gutter of a clipped line.
+			textRun += slot !== undefined || (text === '<' && nonText.has(id)) ? ' ' : text;
 		}
 		writeSpan(previousId, previousCursor, textRun, runStart, width);
 		while (spans.length > index) spans.pop()!.element.remove();
@@ -284,6 +375,11 @@ export function createGrid(
 		}
 	}
 	function flush() {
+		// Continue consuming every protocol delta, but keep superseded resizes
+		// off screen. Dirty rows accumulate until the requested frame arrives.
+		if (waitingForLines || (geometry && (width !== geometry.columns || height !== geometry.count)))
+			return;
+		applyGeometry();
 		while (rows.children.length > height) rows.lastChild?.remove();
 		if (rendered.length > height) rendered.length = height;
 		while (rows.children.length < height) rows.append(document.createElement('div'));
@@ -302,8 +398,8 @@ export function createGrid(
 			typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 0xffffff
 				? '#' + value.toString(16).padStart(6, '0')
 				: fallback;
-		const fg = color(attrs.foreground, 'var(--nvim-fg, #e7e5dc)');
-		const bg = color(attrs.background, 'var(--nvim-bg, #181a1b)');
+		const fg = color(attrs.foreground, 'var(--nvim-fg)');
+		const bg = color(attrs.background, 'var(--nvim-bg)');
 		return [
 			attrs.foreground != null || attrs.reverse ? 'color:' + (attrs.reverse ? bg : fg) : '',
 			attrs.background != null || attrs.reverse ? 'background:' + (attrs.reverse ? fg : bg) : '',
@@ -319,6 +415,8 @@ export function createGrid(
 				const [event, args] = [name, call] as GridEvent;
 				switch (event) {
 					case 'grid_resize':
+						// Neovim flushes the new dimensions before sending any text.
+						waitingForLines = true;
 						[, width, height] = args;
 						clear();
 						break;
@@ -326,6 +424,7 @@ export function createGrid(
 						clear();
 						break;
 					case 'grid_line': {
+						waitingForLines = false;
 						const [, row, start, cells] = args;
 						let col = start,
 							attr = 0;
@@ -347,12 +446,16 @@ export function createGrid(
 						scroll(args[1], args[2], args[3], args[4], args[5], args[6]);
 						break;
 					case 'hl_attr_define': {
+						if (args[3]?.some((group) => group.ui_name === 'NonText')) nonText.add(args[0]);
+						else nonText.delete(args[0]);
 						if (args[1].foreground !== undefined && args[1].foreground >>> 16 === 0x5d)
 							imageSlots.set(args[0], args[1].foreground & 0xffff);
 						else imageSlots.delete(args[0]);
 						const url = args[1].url ?? '';
 						const interaction = interactionClass(url, args[3] ?? []);
-						highlights.set(args[0], { css: highlight(args[1]), url, interaction });
+						const target = args[3]?.find((group) => group.hi_name?.startsWith('BlogSectionTarget'));
+						const section = target?.hi_name ?? (url.startsWith('#') ? url : '');
+						highlights.set(args[0], { css: highlight(args[1]), url, interaction, section });
 						break;
 					}
 					case 'mode_change':
@@ -374,12 +477,18 @@ export function createGrid(
 	return {
 		screen,
 		input,
-		size,
-		setNormalCursor(visible: boolean) {
-			if (showNormalCursor === visible) return;
-			showNormalCursor = visible;
-			if (mode.startsWith('normal')) draw(cursorRow);
+		flashSection(fragment: string, target: string) {
+			const previous = flashedSections;
+			flashedSections = new Set(['#' + fragment, target]);
+			flashedAt = performance.now();
+			for (const spans of rendered) {
+				for (const { element, section } of spans) {
+					if (flashedSections.has(section) || previous.has(section))
+						updateSectionFlash(element, section);
+				}
+			}
 		},
+		size,
 		observeSize(callback: () => void) {
 			const observer = new ResizeObserver(callback);
 			observer.observe(host);

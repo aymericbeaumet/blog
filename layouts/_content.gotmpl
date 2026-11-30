@@ -28,5 +28,6 @@
 {{ .AddPage (dict "kind" "taxonomy" "path" "tags" "title" "Tags") }}
 {{/* Hugo only creates top-level sections implicitly. Register physical ancestors too. */}}
 {{ range $directory, $_ := $directories }}
+  {{ if eq $directory "tags" }}{{ continue }}{{ end }}
   {{ $.AddPage (dict "kind" "section" "path" $directory "url" (printf "/%s/" $directory) "title" (path.Base $directory | humanize | title)) }}
 {{ end }}

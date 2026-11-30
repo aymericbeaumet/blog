@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import type { Browser } from 'playwright';
+import { testMatrixShortcut } from './test-matrix.mts';
 
 export async function testShell(browser: Browser, base: string) {
+	await testMatrixShortcut(browser, base);
 	const context = await browser.newContext({ reducedMotion: 'reduce', serviceWorkers: 'block' });
 	try {
 		const page = await context.newPage();
@@ -293,7 +295,10 @@ export async function testShell(browser: Browser, base: string) {
 				};
 			});
 		const transcript = await painted();
-		assert.deepEqual(transcript.backdrop, [24, 26, 27], 'The dissolve starts on the shell colors');
+		const shellColor = await page
+			.locator('#shell')
+			.evaluate((el) => getComputedStyle(el).backgroundColor.match(/\d+/g).map(Number));
+		assert.deepEqual(transcript.backdrop, shellColor, 'The dissolve starts on the shell colors');
 		assert.ok(transcript.pale > 200, 'The dissolve starts from the characters on screen');
 		assert.deepEqual([transcript.green, transcript.astray], [0, 0]);
 		const rainFrame = () => rain.evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL());
@@ -305,16 +310,19 @@ export async function testShell(browser: Browser, base: string) {
 		await checkScreenCoverage();
 		await page.clock.fastForward(400);
 		const melting = await painted();
-		assert.ok(melting.backdrop[0] > 7 && melting.backdrop[0] < 24, 'The colors change gradually');
+		assert.ok(
+			melting.backdrop[0] > 7 && melting.backdrop[0] < shellColor[0],
+			'The colors change gradually',
+		);
 		assert.ok(melting.green > 0, 'The characters turn green');
 		const panel = animation.locator('.shell-exit-panel');
 		assert.equal(await panel.evaluate((el: HTMLElement) => el.style.opacity), '0');
-		const punchline = 'Matrix disconnected. Your coffee is still cold.';
+		const signOff = 'Session ended. Thanks for stopping by!';
 		await page.clock.fastForward(3100);
 		const rained = await painted();
 		assert.deepEqual([rained.backdrop, rained.pale], [[7, 16, 12], 0], 'Only the rain remains');
 		assert.equal(await panel.evaluate((el: HTMLElement) => el.style.opacity), '1');
-		assert.equal(await animation.locator('.shell-exit-message').innerText(), punchline);
+		assert.equal(await animation.locator('.shell-exit-message').innerText(), signOff);
 		await page.clock.fastForward(15_000);
 		assert.equal(await animation.isVisible(), true, 'The visitor decides when to leave the Matrix');
 		assert.equal(await page.locator('body').getAttribute('data-close-attempted'), null);
@@ -337,7 +345,7 @@ export async function testShell(browser: Browser, base: string) {
 		const staticScreen = popup.locator('.shell-exit-code');
 		const newSession = staticScreen.getByRole('button', { name: 'Start a new session' });
 		await newSession.waitFor({ timeout: 1500 });
-		assert.equal(await staticScreen.locator('.shell-exit-message').innerText(), punchline);
+		assert.equal(await staticScreen.locator('.shell-exit-message').innerText(), signOff);
 		const frame = () =>
 			staticScreen.locator('canvas').evaluate((el: HTMLCanvasElement) => el.toDataURL());
 		const still = await frame();

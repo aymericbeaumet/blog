@@ -5,7 +5,7 @@
   {{- $path = printf "%s/%s.md" .Data.Plural (.Data.Term | urlize) -}}
 {{- else if eq .Kind "404" -}}
   {{- $path = "404.md" -}}
-{{- else if eq .Kind "section" -}}
+{{- else if in (slice "section" "taxonomy") .Kind -}}
   {{- $path = strings.TrimPrefix "/" .RelPermalink -}}
 {{- else if not .IsHome -}}
   {{- $path = printf "%s/index.md" .Section -}}

@@ -189,7 +189,7 @@ export async function testWorkbench(browser: Browser, base: string) {
 		);
 		assert.equal(
 			new URL(await page.locator('link[rel=canonical]').getAttribute('href')).pathname,
-			noteUrl,
+			noteUrl + '/',
 		);
 		await highlightedFile('2022-07-23');
 		await assertNative(
@@ -242,7 +242,7 @@ export async function testWorkbench(browser: Browser, base: string) {
 		await page.waitForURL(base + '/README.md');
 		// Capture the full list from Telescope's active finder, including off-screen entries.
 		await ex(
-			"lua vim.keymap.set('i','<F8>',function() local entries=require('telescope.actions.state').get_current_picker(vim.api.nvim_get_current_buf()).finder.results; vim.g.hidden_menu_count=#vim.tbl_filter(function(e) return e.value:match('^tags/') or e.value:match('/index%.md$') end,entries) end)",
+			"lua vim.keymap.set('i','<F8>',function() local entries=require('telescope.actions.state').get_current_picker(vim.api.nvim_get_current_buf()).finder.results; vim.g.tag_index_count=#vim.tbl_filter(function(e) return e.value=='tags/TAGS.md' end,entries) end)",
 		);
 		await page.keyboard.press('Meta+k');
 		await visible('Find a file');
@@ -253,8 +253,8 @@ export async function testWorkbench(browser: Browser, base: string) {
 		await page.keyboard.press('Enter');
 		await page.waitForURL('**/*#file=field-notes.md');
 		await visible('Saved locally.');
-		await ex("echo 'Hidden menu entries: ' . g:hidden_menu_count");
-		await visible('Hidden menu entries: 0');
+		await ex("echo 'Tag indexes: ' . g:tag_index_count");
+		await visible('Tag indexes: 1');
 		await ex('edit ' + note);
 		await page.waitForURL(base + noteUrl);
 		await ex('Reader');
@@ -289,7 +289,7 @@ export async function testWorkbench(browser: Browser, base: string) {
 		assert.ok(
 			tree.indexOf('2018-11-20') >= 0 && tree.indexOf('2018-11-20') < tree.indexOf('2018-09-27'),
 		);
-		assert.doesNotMatch(tree, /[›⌄] tags\b|\bindex\.md\b/);
+		assert.doesNotMatch(tree, /\bindex\.md\b/);
 		const talkSlug = 'automatic-persisted-queries-why-does-it-matter';
 		const talkFile = 'talks/2018-11-20-' + talkSlug + '.md';
 		const talkUrl = '/' + talkFile;
@@ -314,14 +314,15 @@ export async function testWorkbench(browser: Browser, base: string) {
 		await visible('Previously edited talk.');
 		assert.equal(await activeFile(), talkFile);
 		const canonical = await page.locator('link[rel=canonical]').getAttribute('href');
-		assert.equal(new URL(canonical).pathname, talkUrl);
+		assert.equal(new URL(canonical).pathname, talkUrl + '/');
 		await ex('edit scratch.md');
 		await page.waitForURL('**/*#file=scratch.md');
 		await visible('Previously saved scratch.');
-		// Filtered pages remain published and independently addressable.
+		// Tag pages remain published and independently addressable.
 		const tag = await page.evaluate(async () =>
 			(await (await fetch(document.body.dataset.catalog)).json()).find(
-				(f: { path: string; url: string }) => f.path.startsWith('tags/') && f.url !== '/tags/',
+				(f: { path: string; url: string; generated: boolean }) =>
+					f.generated && f.path.startsWith('tags/') && f.url !== '/tags/',
 			),
 		);
 		for (const { url, path } of [{ url: '/talks/', path: 'talks/' }, tag]) {

@@ -2,7 +2,7 @@ const { createHash, randomUUID } = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { applyPatch, parsePatch } = require('diff');
-const { extract } = require('tar');
+const { extractSync } = require('tar');
 const runtimeEntry = require('./runtime-entry.cts');
 interface PinnedPlugin {
 	name: string;
@@ -77,10 +77,9 @@ module.exports = async function packPlugins(root: string) {
 			const archive = await sourceArchive(plugin);
 			const dir = path.join(root, 'plugins', plugin.name);
 			fs.mkdirSync(dir, { recursive: true });
-			extract({
+			extractSync({
 				file: archive,
 				cwd: dir,
-				sync: true,
 				strict: true,
 				preserveOwner: false,
 				strip: 1,
@@ -100,6 +99,7 @@ module.exports = async function packPlugins(root: string) {
 				fs.cpSync(path.join(dir, name), path.join(published, name), { recursive: true });
 			}
 			if (plugin.name === 'image') patchPlugin(dir, 'image-nvim-browser.patch');
+			if (plugin.name === 'telescope') patchPlugin(dir, 'telescope-preview.patch');
 			if (plugin.name === 'vim-markdown') {
 				patchPlugin(dir, 'vim-markdown-fences.patch');
 				patchPlugin(dir, 'vim-markdown-inline.patch');

@@ -1,5 +1,6 @@
 ---
 title: Faster git clones with sparse checkouts
+description: "How REKKI combined a partial Git clone with sparse checkout to download only the Go files its CLI needed and cut clone time from over a minute to under five seconds."
 tags: [git, performance]
 date: 2022-07-23
 ---

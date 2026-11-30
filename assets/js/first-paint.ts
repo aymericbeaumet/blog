@@ -1,4 +1,4 @@
-import { bootBudget, coverReader, landingDestination, opensEditor } from './mode.ts';
+import { bootBudget, coverReader, landingDestination, opensEditor, paintChrome } from './mode.ts';
 
 // The page waits for this script before its first paint, so it stays small.
 const destination = landingDestination();
@@ -17,8 +17,13 @@ if (destination) {
 	// which follows the first paint, and loses it to the skip link.
 	const list = (address: string) => {
 		const named = new URL(address).hash.slice(1);
-		if (named !== 'reader')
-			document.documentElement.classList.toggle('listing', named === 'directory=');
+		if (named !== 'reader') {
+			document.documentElement.classList.toggle(
+				'listing',
+				location.pathname === '/' && named === 'directory=',
+			);
+			paintChrome();
+		}
 	};
 	list(location.href);
 	// Each event names its own address. The page may have moved on since.

@@ -1,6 +1,6 @@
 # Projects
 
-Open-source projects, from command-line tools to a compiler. The most recent come first.
+Open-source projects by Aymeric Beaumet, including a Go compiler, a Rust text extraction tool, an interactive map, and dotfiles for macOS and Linux. The most recent come first.
 
 - [Learn] — Interactive lessons that teach programming with JavaScript in the browser.
 - [Unfold] — An interactive map of the real world drawn in the style of Tolkien.

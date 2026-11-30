@@ -1,5 +1,6 @@
 ---
 title: Prevent chromedp Chromium zombie processes from stacking
+description: "Why Chromium processes can outlive a Go program using chromedp, and how to identify and clean up the right process group on macOS."
 tags: [go, chromedp, chromium, macos]
 date: 2021-02-13
 ---

@@ -40,6 +40,7 @@ function keyNotation(event: KeyboardEvent) {
 // Both answer for an open picker only. A press reports whether the picker took
 // it. One press acts there, so the picker drops the rest of a double click.
 export interface PickerPointer {
+	readonly active: boolean;
 	press(row: number, col: number, clicks: number, entry?: number): boolean;
 	hover(row: number, col: number): Promise<unknown> | undefined;
 }
@@ -77,23 +78,34 @@ export function bindInput(
 		pending = undefined;
 		previous?.finish(ready);
 	}
-	// Preview the result under a moving pointer. One request stays in flight
-	// and the pointer's latest cell follows it.
+	// Merge consecutive hovers while the worker is busy. A key between two
+	// movements acts on the result the pointer had reached when it was pressed.
 	let hoverCell = '';
-	let hoverDone: Promise<unknown> | undefined;
-	let hoverNext: GridPosition | undefined;
-	function hover(point: GridPosition) {
-		const request = picker.hover(...point);
-		if (!request) return;
-		hoverDone = request.catch(console.error).finally(() => {
-			hoverDone = undefined;
-			const next = hoverNext;
-			hoverNext = undefined;
-			if (next && !signal.aborted) hover(next);
-		});
+	type InputMethod = 'nvim_input' | 'nvim_paste';
+	const backlog: ({ point: GridPosition } | { method: InputMethod; args: unknown[] })[] = [];
+	let hovering = false;
+	function drain() {
+		while (!hovering && backlog.length && !signal.aborted) {
+			const event = backlog.shift()!;
+			if ('method' in event) session.notify(event.method, event.args);
+			else {
+				const request = picker.hover(...event.point);
+				if (!request) continue;
+				hovering = true;
+				request.catch(console.error).finally(() => {
+					hovering = false;
+					drain();
+				});
+			}
+		}
 	}
-	function send(method: 'nvim_input' | 'nvim_paste', args: unknown[]) {
-		grid.setNormalCursor(true);
+	function hover(point: GridPosition) {
+		const last = backlog.at(-1);
+		if (last && 'point' in last) last.point = point;
+		else backlog.push({ point });
+		drain();
+	}
+	function send(method: InputMethod, args: unknown[]) {
 		if (pending) {
 			pending.ready.then((ready) => {
 				if (ready) send(method, args);
@@ -101,16 +113,16 @@ export function bindInput(
 		}
 		// Neovim takes input ahead of a request that it has yet to answer. Let
 		// the pointer's row be selected before the key that follows it.
-		else if (hoverDone) hoverDone.then(() => send(method, args));
+		else if (hovering) backlog.push({ method, args });
 		else session.notify(method, args);
 	}
 	// Directory reads can yield while the previous document still owns input.
 	// Preserve browser event order across searches, including Escape then Cmd+K.
-	async function openPicker(request: () => Promise<unknown>) {
+	async function openPicker(request: () => Promise<unknown>, keepInputIfSkipped = false) {
 		while (pending) await pending.ready;
 		const next = (pending = newPrompt());
 		try {
-			if (!(await request()) && pending === next) release(false);
+			if (!(await request()) && pending === next) release(keepInputIfSkipped);
 		} catch (error) {
 			if (pending === next) release(false);
 			throw error;
@@ -118,6 +130,7 @@ export function bindInput(
 	}
 	function pickerStatus(state: 'opening' | 'ready' | 'closed', buffer: number) {
 		if (state === 'opening') {
+			hoverCell = '';
 			pending ??= newPrompt();
 			pending.buffer = buffer;
 		} else if (pending?.buffer === buffer) release(state === 'ready');
@@ -175,8 +188,6 @@ export function bindInput(
 
 	function handleKey(event: KeyboardEvent) {
 		flushSelection();
-		// A key answers what is on screen. An older pointer position must not undo it.
-		hoverNext = undefined;
 		if (event.key === 'Escape' && event.shiftKey && !event.ctrlKey && !event.metaKey) {
 			event.preventDefault();
 			keys('<Esc>');
@@ -253,7 +264,6 @@ export function bindInput(
 	let dragCell: GridPosition;
 	let tagId = 0;
 	let linkTarget = '';
-	let placingCursor = false;
 	let pickerEntry: number | undefined;
 	let dividerSize: number | undefined;
 	let dividerAxis: 'column' | 'row';
@@ -284,8 +294,6 @@ export function bindInput(
 	function press(point: GridPosition, clicks = 1) {
 		pickerPress = picker.press(...point, clicks, pickerEntry) || (clicks > 1 && pickerPress);
 		handledPointer = pickerPress;
-		// A press that a picker took places no cursor in the text behind it.
-		grid.setNormalCursor(placingCursor && !pickerPress);
 		if (handledPointer) return;
 		handledPointer = tagId > 0;
 		if (tagId) {
@@ -334,12 +342,6 @@ export function bindInput(
 			event.pointerType === 'touch'
 				? document.elementFromPoint(event.clientX, event.clientY)
 				: event.target;
-		placingCursor = !(
-			target instanceof Element &&
-			target.closest(
-				'.nvim-tree-entry, .nvim-tree-space, .nvim-action, .nvim-link, .nvim-tag, .nvim-divider, .nvim-row-divider',
-			)
-		);
 		pickerEntry =
 			target instanceof HTMLElement ? Number(target.dataset.entry) || undefined : undefined;
 		const tag =
@@ -356,6 +358,7 @@ export function bindInput(
 		const handle = target instanceof Element && target.closest('.nvim-divider, .nvim-row-divider');
 		if (handle) {
 			dividerAxis = handle.classList.contains('nvim-row-divider') ? 'row' : 'column';
+			screen.dataset.resizing = dividerAxis;
 			event.preventDefault();
 			dividerSize = sentSize = dividerCoordinate(touchOrigin);
 			input.focus({ preventScroll: true });
@@ -373,12 +376,12 @@ export function bindInput(
 	});
 	listen(screen, 'pointermove', (event) => {
 		if (pointer == null && event.pointerType === 'mouse') {
+			if (!picker.active) return;
 			const point = position(event.clientX, event.clientY);
 			const cell = point.join();
 			if (cell === hoverCell) return;
 			hoverCell = cell;
-			if (hoverDone) hoverNext = point;
-			else hover(point);
+			hover(point);
 			return;
 		}
 		if (event.pointerId !== pointer || handledPointer) return;
@@ -439,9 +442,14 @@ export function bindInput(
 		event.preventDefault();
 		input.focus({ preventScroll: true });
 		const point = position(event.clientX, event.clientY);
-		explorerAction(...point, 'menu', linkAt(event.target)).catch(console.error);
+		if (!picker.active && !pending) {
+			const link = linkAt(event.target);
+			// Some targets have no menu, for example text being edited in Insert mode.
+			openPicker(() => explorerAction(...point, 'menu', link), true).catch(console.error);
+		}
 	});
 	listen(screen, 'lostpointercapture', () => {
+		delete screen.dataset.resizing;
 		flushSelection();
 		dividerSize = undefined;
 		pointer = null;

@@ -1,0 +1,4 @@
+{{- $parent := . -}}
+{{- range .Ancestors.Reverse | append . -}}
+  <a href="{{ partial "directory-url.html" . }}"{{ if eq . $parent }} rel="up"{{ end }}>{{ if .IsHome }}~aymeric/{{ else }}{{ path.Base (strings.TrimSuffix "/" .RelPermalink) }}/{{ end }}</a>
+{{- end -}}

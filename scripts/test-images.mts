@@ -76,6 +76,20 @@ async function checkStaticImages(browser: Browser, base: string) {
 					record.url,
 				);
 				for (const caption of await reader.locator('.reader-content figure img').all()) {
+					const link = caption.locator('..');
+					const preview = await caption.getAttribute('src');
+					const asset = record.images.find((image) => image.url === preview);
+					assert.ok(asset);
+					let destination = '/' + asset.path + '?raw=1';
+					if (record.path.startsWith('projects/')) {
+						const website = reader.getByRole('link', { name: 'Website', exact: true });
+						const source = reader.getByRole('link', { name: 'Source code', exact: true });
+						destination = (await ((await website.count()) ? website : source).getAttribute(
+							'href',
+						))!;
+					}
+					assert.equal(await link.getAttribute('href'), destination, record.path);
+					assert.equal(await link.getAttribute('target'), '_blank');
 					const text = caption.locator('xpath=ancestor::figure/figcaption');
 					assert.equal(await text.innerText(), await caption.getAttribute('alt'));
 					assert.equal(await text.evaluate((el) => getComputedStyle(el).fontStyle), 'italic');
@@ -84,6 +98,9 @@ async function checkStaticImages(browser: Browser, base: string) {
 					const offset = await caption.evaluate((img) => {
 						const figure = img.closest('figure').getBoundingClientRect();
 						const box = img.getBoundingClientRect();
+						const target = Math.min(Number(img.getAttribute('width')), figure.width * 0.75);
+						if (Math.abs(box.width - target) > 1)
+							throw Error('Expected a centered 75%-wide figure, capped at its source width');
 						return Math.abs(box.x + box.width / 2 - (figure.x + figure.width / 2));
 					});
 					assert.ok(offset < 1, 'The picture is centered on ' + record.url);
@@ -257,7 +274,21 @@ export async function testImages(browser: Browser, base: string) {
 		await page.waitForFunction(() => !document.querySelector('.nvim-image'));
 		await page.keyboard.press('Escape');
 		await visible();
-		await page.locator('.nvim-image').click();
+		const beforeClick = page.url();
+		const [original] = await Promise.all([
+			page.waitForEvent('popup'),
+			page.locator('.nvim-image').click(),
+		]);
+		await original.waitForURL(base + '/' + imagePath + '?raw=1');
+		await original.waitForFunction(() => document.images[0]?.naturalWidth > 0);
+		assert.equal(page.url(), beforeClick);
+		await original.close();
+		assert.equal(
+			repeatRequests,
+			0,
+			'Scrolling back and restoring the article reuse the decoded preview.',
+		);
+		await ex('edit ~/' + imagePath);
 		await page.waitForFunction((path) => document.body.dataset.activeFile === path, imagePath);
 		await page.waitForFunction(() => {
 			const img = document.querySelector<HTMLImageElement>('.nvim-image');
@@ -266,7 +297,6 @@ export async function testImages(browser: Browser, base: string) {
 		await page.waitForFunction(() =>
 			/png\s*│\s*100%/.test(document.querySelector('.nvim-grid')?.textContent ?? ''),
 		);
-		assert.equal(repeatRequests, 0, 'Returning to the image reuses its decoded source.');
 		console.log(
 			'Inline image scroll, partial float occlusion and cached Telescope restoration passed.',
 		);

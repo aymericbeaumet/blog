@@ -96,7 +96,7 @@ export async function testPinnedHeadings(page: Page, lua: Lua) {
 	await expect.poll(openingRow).toBe(initial);
 	const talk = 'talks/2018-09-27-resilience-why-how-what.md';
 	const expected =
-		'Resilience: why, how, what? 2018-09-27 talk 1 min read 27 min watch #resilience #nodejs #french';
+		'Resilience: why, how, what? September 27, 2018 27 min watch #resilience #nodejs #french';
 	const titleAndRule = async () => {
 		const rows = await visibleHeader();
 		const rule = rows.pop();
@@ -125,8 +125,10 @@ export async function testPinnedHeadings(page: Page, lua: Lua) {
 		await lua("vim.cmd('normal! ggzt')");
 		await expect.poll(async () => (await titleAndRule())[0]).toBe(expected);
 		await expect(rules).toHaveCount(1);
+		const cursor = await lua('return vim.api.nvim_win_get_cursor(0)');
 		await page.keyboard.press('i');
 		await expect(rules).toHaveCount(0);
+		assert.deepEqual(await lua('return vim.api.nvim_win_get_cursor(0)'), cursor);
 		await expect(page.locator('.nvim-grid')).toContainText('timeToWatch:');
 		await page.keyboard.press('Escape');
 		await expect(rules).toHaveCount(1);
@@ -138,7 +140,7 @@ export async function testPinnedHeadings(page: Page, lua: Lua) {
 	await expect
 		.poll(async () => (await titleAndRule())[0])
 		.toBe(
-			'Properly shim AngularJS applications using Browserify 2014-10-12 note 6 min read #angularjs #browserify #javascript',
+			'Properly shim AngularJS applications using Browserify October 12, 2014 #angularjs #browserify #javascript',
 		);
 	const before = await lua<number>("return vim.fn.line('w0')");
 	const header = await lua<number[]>(`
@@ -178,6 +180,11 @@ export async function testPinnedHeadings(page: Page, lua: Lua) {
 	`);
 	await expect.poll(titled).toEqual(['', 'untitled-note.md', true, 3]);
 	await expect(page.locator('.nvim-grid')).toContainText('A note without a title.');
+	await lua(`
+		vim.api.nvim_buf_set_lines(0, 0, 0, false, {'---', 'date: 2024-01-01T00:15:00+14:00', '---', ''})
+		vim.bo.modified = false
+	`);
+	await expect.poll(async () => (await titleAndRule())[0]).toBe('untitled-note.md January 1, 2024');
 	await lua("require('blog_workspace').open('README.md')");
 	await expect.poll(titled).toEqual(['', 'Aymeric Beaumet', true, 3]);
 }

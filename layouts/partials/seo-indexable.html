@@ -1,0 +1,2 @@
+{{- /* Directory listings remain crawlable. Their authored indexes describe the collections. */ -}}
+{{- return (and (not .Draft) (or .IsHome .IsPage (eq .Kind "term"))) -}}

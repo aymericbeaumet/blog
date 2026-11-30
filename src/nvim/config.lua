@@ -39,14 +39,33 @@ local function configure_wasi()
   end
   uv.cwd = function() return home end
   uv.os_homedir = uv.cwd
-  uv.fs_lstat = uv.fs_stat  -- The mounted archive and local workspace contain no symlinks.
+  -- Show generated topics beside TAGS.md without adding files to the
+  -- writable home. Prefer a real workspace entry if the names collide.
+  local tag_dir = home .. '/tags'
+  local topics
+  uv.fs_lstat = function(path)
+    local stat = uv.fs_stat(path)
+    if not stat and vim.startswith(path, tag_dir .. '/') then
+      return uv.fs_stat(pages_root .. path:sub(#home + 2))
+    end
+    return stat
+  end
   uv.fs_realpath = function(path)
     if not path or path == '' then return nil end
     path = vim.fn.simplify(path:sub(1, 1) == '/' and path or home .. '/' .. path)
-    if uv.fs_stat(path) then return path:gsub('/$', '') end
+    if uv.fs_lstat(path) then return path:gsub('/$', '') end
   end
   uv.fs_scandir = function(path)
-    return {entries = vim.rpcrequest(channel, 'workspace_readdir', path), index = 0}
+    local entries = vim.rpcrequest(channel, 'workspace_readdir', path)
+    if path == tag_dir then
+      topics = topics or vim.rpcrequest(channel, 'workspace_readdir', pages_root .. 'tags')
+      local present = {}
+      for _, entry in ipairs(entries) do present[entry[1]] = true end
+      for _, entry in ipairs(topics) do
+        if not present[entry[1]] then table.insert(entries, entry) end
+      end
+    end
+    return {entries=entries, index=0}
   end
   uv.fs_scandir_next = function(handle)
     handle.index = handle.index + 1
@@ -113,18 +132,19 @@ end
 local function finish_navigation()
   changing_directory = false
   if queued_path then
-    local next_path = queued_path
+    local request = queued_path
     queued_path = nil
-    vim.schedule(function() M.open(next_path) end)
+    vim.schedule(function() M.open(unpack(request)) end)
   end
 end
 
-function M.open(path)
+function M.open(path, preserve_view)
   -- A native read can yield to another RPC while nvim-tree is rebuilding its root.
-  if changing_directory then queued_path = path; return end
+  if changing_directory then queued_path = {path, preserve_view}; return end
   local dir = path:gsub('/$', '')
   if vim.fn.isdirectory(home .. '/' .. dir) == 1 then return M.reveal_directory(dir) end
   if attachments[path] then notify('link', attachments[path]); return end
+  local reselected = active_path == path
   local from_directory = directory_path ~= nil
   -- The explorer, the margins and the header settle around the new text.
   -- Show them in the frame that shows it.
@@ -137,7 +157,7 @@ function M.open(path)
       focus_document()
     end
     local name = home .. '/' .. path
-    if not published[path] and not vim.uv.fs_stat(name) and vim.uv.fs_stat(pages_root .. path) then
+    if not published[path] and not vim.uv.fs_lstat(name) and vim.uv.fs_stat(pages_root .. path) then
       name = pages_root .. path
     end
     local current = api.nvim_get_current_buf()
@@ -151,6 +171,10 @@ function M.open(path)
     if from_directory then track_document(true); M.layout(true) end
     if desktop == false and tree.is_visible() then tree.close() end
     fit_document()
+    if preserve_view ~= true and (published[path] or vim.b.workspace_page) and vim.bo.filetype == 'markdown' then
+      vim.cmd('normal! gg0zt')
+      if reselected then notify('open', path, true) end
+    end
   end)
   if from_directory then finish_navigation() end
 end
@@ -259,7 +283,7 @@ local function highlight_active(reveal)
         {end_col=from - 1 + #name, hl_group='BlogCurrentFile', priority=vim.hl.priorities.user + 1})
     end
     if reveal then api.nvim_win_set_cursor(win, {line, 0}) end
-  elseif reveal and active_path and not vim.b.workspace_page then
+  elseif reveal and active_path then
     tree.find_file({buf=home .. '/' .. active_path})
   end
 end
@@ -314,6 +338,15 @@ local function configure_buffers()
   api.nvim_create_autocmd({'BufEnter', 'WinEnter', 'BufFilePost'}, {callback=track_document})
   api.nvim_create_autocmd({'BufRead', 'BufNewFile'}, {pattern = '*.md', callback = function(event)
     local name = api.nvim_buf_get_name(event.buf)
+    if event.event == 'BufNewFile' and vim.startswith(name, home .. '/tags/') then
+      local topic = pages_root .. name:sub(#home + 2)
+      if vim.fn.filereadable(topic) == 1 then
+        api.nvim_buf_set_lines(event.buf, 0, -1, false, vim.fn.readfile(topic))
+        vim.bo[event.buf].buftype = 'nowrite'
+        vim.bo[event.buf].modified = false
+        name = topic
+      end
+    end
     if vim.startswith(name, pages_root) then
       vim.b[event.buf].workspace_page = name:sub(#pages_root + 1)
       vim.bo[event.buf].modifiable = false
@@ -383,27 +416,27 @@ local function configure_appearance()
   -- The explorer's divider continues across the row that ends the header.
   vim.o.fillchars = 'eob: ,vert: ,horizup: ,horizdown: ,vertleft: ,vertright:▏,verthoriz: '
   local colors = {
-    Normal = {fg='#e7e5dc', bg='#181a1b'}, LineNr = {fg='#777f7a'}, CursorLineNr = {fg='#f5b96c'},
-    BlogHomePath = {fg='#c1dcc8',bg='#303831'}, BlogScrollbar = {bg='#66786b'},
-    BlogCurrentRow = {bg='#41392e'}, BlogCurrentFile = {fg='#ffdaa6',bold=true},
-    BlogMargin = {fg='#181a1b', bg='#181a1b'}, BlogArticleRule = {fg='#37413a'},
-    WinSeparator = {fg='#47514b'}, StatusLine = {fg='#dce9df', bg='#303831', bold=true},
-    Visual = {bg='#41483e'}, Search = {bg='#f5b96c',fg='#181a1b'},
-    Comment = {fg='#a3a59f'}, Title = {fg='#f5b96c',bold=true}, Statement = {fg='#e5a784'},
+    Normal = {fg='#d3d5da', bg='#0b0c0e'}, LineNr = {fg='#82868d'}, CursorLineNr = {fg='#f5b96c'},
+    BlogHomePath = {fg='#d0d2d7',bg='#23252a'}, BlogScrollbar = {bg='#6b6e76'},
+    BlogCurrentRow = {bg='#292c32'}, BlogCurrentFile = {fg='#f5f5f7',bold=true},
+    BlogMargin = {fg='#0b0c0e', bg='#0b0c0e'}, BlogArticleRule = {fg='#2b2d31'},
+    WinSeparator = {fg='#33353a'}, StatusLine = {fg='#dbdde1', bg='#23252a', bold=true},
+    Visual = {bg='#373f50'}, Search = {bg='#f5b96c',fg='#0b0c0e'},
+    Comment = {fg='#a3a6ad'}, Title = {fg='#f2f2f4',bold=true}, Statement = {fg='#e5a784'},
     String = {fg='#accda1'}, Identifier = {fg='#9ad0cb'}, Special = {fg='#ceb2cf'},
-    htmlH1 = {fg='#f5b96c', bold=true}, htmlH2 = {fg='#a8d8ad', bold=true},
-    htmlH3 = {fg='#a3cbda', bold=true}, htmlLink = {fg='#9ed4c8', underline=true},
-    BlogReference = {link='htmlLink'},
-    mkdListItem = {fg='#f5b96c'}, mkdCode = {fg='#cbb4db'},
-    NvimTreeNormal = {fg='#c5cec5', bg='#1c211e'}, NvimTreeNormalNC = {link='NvimTreeNormal'},
-    NvimTreeFolderName = {fg='#a4cead'}, NvimTreeOpenedFolderName = {fg='#b5ddbf',bold=true},
-    NvimTreeRootFolder = {fg='#d5d8bd',bold=true}, NvimTreeFolderArrowClosed = {fg='#81a68e'},
-    NvimTreeFolderArrowOpen = {fg='#81a68e'}, NvimTreeIndentMarker = {fg='#48554b'},
-    NvimTreeExecFile = {fg='#c5c3b7'}, NvimTreeImageFile = {fg='#bac4b5'},
-    NvimTreeSpecialFile = {fg='#eac591',bold=true}, NvimTreeCursorLine = {bg='#374137'},
-    TelescopeBorder = {fg='#849e8c'}, TelescopeTitle = {fg='#f5b96c',bold=true},
-    TelescopeSelection = {bg='#38463c'}, TelescopeMatching = {fg='#ffd1ff',bg='#553353',bold=true},
-    BlogPickerEntry = {fg='#e7e5dc'},
+    htmlH1 = {fg='#f2f2f4', bold=true}, htmlH2 = {fg='#f0f0f2', bold=true},
+    htmlH3 = {fg='#ccd0d7', bold=true}, htmlLink = {fg='#edf0f5', underline=true},
+    BlogArticleTitle = {fg='#f4f4f5'}, BlogReference = {link='htmlLink'},
+    mkdListItem = {fg='#9297a2'}, mkdCode = {fg='#cbb4db'},
+    NvimTreeNormal = {fg='#acafb8', bg='#101114'}, NvimTreeNormalNC = {link='NvimTreeNormal'},
+    NvimTreeFolderName = {fg='#bfc2c9'}, NvimTreeOpenedFolderName = {fg='#d4d6db',bold=true},
+    NvimTreeRootFolder = {fg='#e7e8eb',bold=true}, NvimTreeFolderArrowClosed = {fg='#8a8e97'},
+    NvimTreeFolderArrowOpen = {fg='#8a8e97'}, NvimTreeIndentMarker = {fg='#393c43'},
+    NvimTreeExecFile = {fg='#b5b8be'}, NvimTreeImageFile = {fg='#aeb2bc'},
+    NvimTreeSpecialFile = {fg='#dbdce0',bold=true}, NvimTreeCursorLine = {bg='#303339'},
+    TelescopeBorder = {fg='#7a7d86'}, TelescopeTitle = {fg='#f2f2f4',bold=true},
+    TelescopeSelection = {bg='#30333a'}, TelescopeMatching = {fg='#ffd1ff',bg='#553353',bold=true},
+    BlogPickerEntry = {fg='#d3d5da'},
   }
   for group, attrs in pairs(colors) do api.nvim_set_hl(0, group, attrs) end
   -- A Java fence must not re-source Markdown inside Javadoc and replace the
@@ -446,14 +479,14 @@ local function sort_names(a, b)
 end
 
 local home_order = {}
-for i, name in ipairs({'README.md', 'notes', 'projects', 'talks', 'assets'}) do
-  home_order[home .. '/' .. name] = i
+for name, rank in pairs({['README.md']=1, notes=2, projects=3, talks=4, assets=6, tags=7}) do
+  home_order[home .. '/' .. name] = rank
 end
 
 local function sort_nodes(nodes)
   table.sort(nodes, function(a, b)
-    local rank_a = home_order[a.absolute_path] or math.huge
-    local rank_b = home_order[b.absolute_path] or math.huge
+    local rank_a = home_order[a.absolute_path] or 5
+    local rank_b = home_order[b.absolute_path] or 5
     if rank_a ~= rank_b then return rank_a < rank_b end
     if a.type ~= b.type then return a.type == 'directory' end
     return sort_names(a.name, b.name)
@@ -484,12 +517,14 @@ local function toggle_folders()
   end)
 end
 
-local preferred_tree_width, preferred_tree_height
+local tree_fraction, preferred_tree_height = 0.2, nil
+local function minimum_tree_width()
+  return math.ceil((vim.o.columns - 1) / 5)
+end
 local function tree_width()
-  if preferred_tree_width then return math.max(6, math.min(preferred_tree_width, vim.o.columns - 24)) end
-  local win = content_win()
-  local gutter = win and vim.fn.getwininfo(win)[1].textoff or 1
-  return math.min(44, math.max(24, vim.o.columns - 81 - gutter))
+  local available = vim.o.columns - 1 -- the divider occupies one column
+  local width = math.floor(available * tree_fraction + 0.5)
+  return math.max(minimum_tree_width(), math.min(width, math.floor(available * 2 / 5)))
 end
 
 local function close_margin(side)
@@ -501,6 +536,44 @@ end
 local function close_margins()
   close_margin('left')
   close_margin('right')
+end
+
+local outline_ns = api.nvim_create_namespace('blog-outline')
+local outline_buf, outline_sections, outline_top, outline_indent
+local function section_labels(sections)
+  local top = math.huge
+  for _, section in ipairs(sections) do top = math.min(top, section.level) end
+  local labels = {}
+  for i, section in ipairs(sections) do
+    labels[i] = string.rep('  ', section.level - top) .. section.title:gsub('%[(.-)%]%b()', '%1')
+  end
+  return labels
+end
+
+-- Keep the outline inside the existing margin. Native URL marks give wrapped
+-- labels the same click, new-tab and hover behavior as article links.
+local function render_outline(win, sections, top, indent)
+  local buf = api.nvim_win_get_buf(win)
+  if outline_buf == buf and outline_sections == sections and outline_top == top and outline_indent == indent then return end
+  outline_buf, outline_sections, outline_top, outline_indent = buf, sections, top, indent
+  vim.bo[buf].modifiable = true
+  api.nvim_buf_clear_namespace(buf, outline_ns, 0, -1)
+  local lines = {}
+  if sections then
+    for _ = 1, top do lines[#lines+1] = '' end
+    local padding = string.rep(' ', indent)
+    for _, label in ipairs(section_labels(sections)) do lines[#lines+1] = padding .. label end
+  end
+  api.nvim_buf_set_lines(buf, 0, -1, false, lines)
+  for i, section in ipairs(sections or {}) do
+    api.nvim_buf_set_extmark(buf, outline_ns, top+i-1, indent, {
+      end_col=#lines[top+i], hl_group='Comment', url='#' .. section.id,
+    })
+  end
+  vim.bo[buf].modifiable = false
+  vim.wo[win].wrap, vim.wo[win].linebreak, vim.wo[win].breakindent = true, true, true
+  vim.wo[win].breakindentopt = 'min:1'
+  api.nvim_win_set_cursor(win, {1, 0})
 end
 
 local function fit_reading_window()
@@ -519,13 +592,28 @@ local function fit_reading_window()
       return
     end
   end
-  local usable = vim.o.columns
-  if desktop and sidebar then usable = usable - api.nvim_win_get_width(sidebar) - 1 end
   local gutter = vim.fn.getwininfo(win)[1].textoff
-  local extra = usable - 80 - gutter
+  local tree_space = desktop and sidebar and api.nvim_win_get_width(sidebar) + 1 or 0
+  local pane = vim.o.columns - tree_space
+  local text_width = math.max(1, math.min(80, pane - 2 * gutter))
+  local extra = pane - gutter - text_width
   if extra <= 0 then close_margins(); return end
-  local left = math.max(0, math.floor((extra - gutter) / 2))
-  if left < 2 then left = 0 end
+  -- Show the outline once it has 20 columns and the prose has six on either side.
+  local sections
+  local buf = api.nvim_win_get_buf(win)
+  local spare = pane - text_width
+  if desktop and spare >= 6 + 6 + 20 and published[M.homepath(api.nvim_buf_get_name(buf))] then
+    sections = require('blog.markdown').sections(buf)
+  end
+  local gap = math.ceil(spare / 2)
+  if sections and #sections > 0 then
+    -- Give section labels 36 columns before widening the gaps around the text.
+    gap = math.max(6, math.min(8, math.floor((spare - 36) / 2)))
+  end
+  local left = math.max(0, gap - gutter)
+  -- A padding split needs two cells, including its separator. Shorten the
+  -- reading column by two to keep its center when only one cell is available.
+  if left == 1 then left, extra = 2, extra + 2 end
   -- Each padding window takes at least one cell plus its invisible separator.
   for _, side in ipairs({'left', 'right'}) do
     local space = side == 'left' and left or extra - left
@@ -537,11 +625,16 @@ local function fit_reading_window()
         local buf = api.nvim_create_buf(false, true)
         vim.bo[buf].bufhidden = 'wipe'
         vim.bo[buf].modifiable = false
-        pad = api.nvim_open_win(buf, false, {win=win, split=side, width=width,
+        -- A full-height margin anchors the outline when Insert hides the header.
+        pad = api.nvim_open_win(buf, false, {win=desktop and side == 'right' and -1 or win, split=side, width=width,
           focusable=false, mouse=false, style='minimal'})
         vim.wo[pad].winfixwidth = true
         margins[side] = pad
       elseif api.nvim_win_get_width(pad) ~= width then api.nvim_win_set_width(pad, width) end
+      if side == 'right' then
+        local top = sections and require('blog.markdown').outline_top(win, api.nvim_win_get_height(pad)) or 0
+        render_outline(pad, not picker_buffer and sections or nil, top, math.max(0, gap - 1))
+      end
     end
   end
 end
@@ -559,7 +652,7 @@ function M.sync_width()
   width_pending = true
   vim.schedule(function()
     width_pending = false
-    fit_document()
+    require('blog.markdown').compose(fit_document)
   end)
 end
 
@@ -567,10 +660,13 @@ function M.resize_tree(axis, size)
   local win = tree.winid()
   if not win or directory_path then return end
   if desktop and axis == 'column' then
-    preferred_tree_width = math.max(6, math.min(size, vim.o.columns - 24))
-    if api.nvim_win_get_width(win) == preferred_tree_width then return end
-    api.nvim_win_set_width(win, preferred_tree_width)
-    fit_reading_window()
+    tree_fraction = math.max(0.2, math.min(size / (vim.o.columns - 1), 0.4))
+    local width = tree_width()
+    if api.nvim_win_get_width(win) == width then return end
+    require('blog.markdown').compose(function()
+      api.nvim_win_set_width(win, width)
+      fit_document()
+    end)
   elseif not desktop and axis == 'row' then
     preferred_tree_height = math.max(2, math.min(size, vim.o.lines - 4))
     if api.nvim_win_get_height(win) == preferred_tree_height then return end
@@ -597,7 +693,7 @@ local function configure_tree()
       decorators = {'Hidden','Modified','Bookmark','Diagnostics','Copied','Cut'},
       icons = {show = {file=false, folder=false, git=false, bookmarks=false},
         glyphs = {folder = {arrow_closed='›', arrow_open='⌄'}}}},
-    actions = {expand_all={exclude={'assets'}}, change_dir={enable=false},
+    actions = {expand_all={exclude={'assets', 'tags'}}, change_dir={enable=false},
       open_file = {relative_path = false, window_picker = {enable = false}}},
     on_attach = function(buf)
       plugin.map.on_attach.default(buf)
@@ -627,12 +723,20 @@ local function configure_tree()
       end, {buffer=buf, silent=true})
     end,
   })
+  local inset = api.nvim_create_namespace('blog-explorer-inset')
   plugin.events.subscribe(plugin.events.Event.TreeRendered, function()
     local core = require('nvim-tree.core')
     local explorer = core.get_explorer()
     tree_rows = explorer:get_nodes_by_line(core.get_nodes_starting_line())
     tree_paths = {[core.get_cwd()]=1}
     for row, node in pairs(tree_rows) do tree_paths[node.absolute_path] = row end
+    local buf = api.nvim_win_get_buf(tree.winid())
+    api.nvim_buf_clear_namespace(buf, inset, 0, -1)
+    for row = 0, api.nvim_buf_line_count(buf) - 1 do
+      api.nvim_buf_set_extmark(buf, inset, row, 0, {
+        virt_text={{'  '}}, virt_text_pos='inline', hl_mode='combine',
+      })
+    end
     highlight_active(false)
   end)
   plugin.events.subscribe(plugin.events.Event.TreeClose, M.sync_width)
@@ -705,11 +809,17 @@ function M.layout(initial)
   if directory_path then desktop = wide; return end
   local previous_tree = tree.winid()
   if not initial and wide == desktop then
+    if wide and margins.right and api.nvim_win_is_valid(margins.right) then
+      local edge = vim.fn.getwininfo(margins.right)[1]
+      -- Fixed-width margins can leave the native split layout wider than a
+      -- newly shrunken grid. Refit it before distributing the available cells.
+      if edge.wincol + edge.width - 1 > vim.o.columns then vim.cmd('wincmd =') end
+    end
     if previous_tree then
       if wide then api.nvim_win_set_width(previous_tree, tree_width())
       else api.nvim_win_set_height(previous_tree, mobile_tree_height()) end
     end
-    M.sync_width()
+    fit_document()
     return
   end
   local document = content_win() or api.nvim_get_current_win()
@@ -719,7 +829,7 @@ function M.layout(initial)
   require('nvim-tree.config').g.actions.open_file.quit_on_open = not wide
   if initial or previous_tree then open_tree() end
   if api.nvim_win_is_valid(document) then api.nvim_set_current_win(document) end
-  M.sync_width()
+  fit_document()
 end
 
 -- The prompt that Telescope last scored and selected a result for, and a
@@ -840,13 +950,20 @@ end
 local function file_previewer()
   return require('telescope.previewers').new_buffer_previewer({
     title='Preview',
+    -- A queued Ctrl+P may select a cached result before the previous result's
+    -- deferred buffer swap runs. Attach each preview alongside its selection.
+    sync_window=true,
     -- The results show bare names. The preview says where its file lives.
     dyn_title=function(_, entry) return home_label .. entry.value end,
-    get_buffer_by_name=function(_, entry) return entry.value end,
+    -- Syntax definitions are buffer-local. All Markdown previews share them,
+    -- including the fenced languages already compiled while browsing.
+    get_buffer_by_name=function(_, entry)
+      return entry.value:match('%.md$') and '.md' or entry.value
+    end,
     define_preview=function(self, entry, status)
       local buf, win = self.state.bufnr, status.preview_win
-      local first = self.state.bufname ~= entry.value
-      if first then
+      local changed = vim.b[buf].workspace_preview ~= entry.value
+      if changed then
         local name = home .. '/' .. entry.value
         local original = vim.fn.bufnr(name)
         local lines
@@ -868,14 +985,15 @@ local function file_previewer()
       end
       -- Telescope owns and wipes previews. Apply the document's native renderer
       -- to its private buffer, leaving the original buffer and cursor untouched.
-      require('telescope.utils').win_set_buf_noautocmd(win, buf)
       api.nvim_win_call(win, function()
         vim.wo.wrap, vim.wo.linebreak = true, true
         if entry.value:match('%.md$') then
-          if first then configure_markdown(buf, entry.value) end
+          if vim.bo[buf].filetype ~= 'markdown' then configure_markdown(buf, entry.value)
+          else vim.b[buf].blog_article = articles[entry.value] end
+          if changed then api.nvim_win_set_cursor(win, {1, 0}) end
           vim.wo.conceallevel, vim.wo.concealcursor = 2, 'nvc'
           require('blog.markdown').render()
-          if first then M.highlight_fences(buf) end
+          if vim.b[buf].mkd_scan_tick ~= api.nvim_buf_get_changedtick(buf) then notify('fences', buf) end
         end
       end)
       -- Lay out the pictures of this preview with its text.
@@ -895,7 +1013,7 @@ local function split_file_query(prompt)
   return prompt:match('^#(%S*)%s*(.*)$')
 end
 
-local function pick(items, title, result_title, layout, choose, files, prompt_text)
+local function pick(items, title, result_title, opts, choose, files)
   if vim.bo.filetype == 'TelescopePrompt' then return end
   local pickers, finders = require('telescope.pickers'), require('telescope.finders')
   local actions, state = require('telescope.actions'), require('telescope.actions.state')
@@ -949,21 +1067,30 @@ local function pick(items, title, result_title, layout, choose, files, prompt_te
   end
   -- Telescope reads this from its defaults, not from the picker.
   require('telescope.config').values.dynamic_preview_title = true
-  pickers.new({}, {
-    prompt_title = title, default_text = prompt_text, results_title = result_title, sorting_strategy = 'ascending',
-    layout_strategy = files and 'horizontal' or 'center', layout_config = layout,
+  pickers.new(opts, {
+    prompt_title = title, results_title = result_title, sorting_strategy = 'ascending',
+    layout_strategy = files and 'horizontal' or 'center',
     previewer = files and file_previewer() or false, selection_caret = '› ', prompt_prefix = '/ ',
     finder = finders.new_table({results = items, entry_maker = files and function(path)
       return {value=path, ordinal=path, display=vim.fs.basename(path)}
     end or nil}), sorter = sorter, debounce = 0,
     attach_mappings = function(buf, map)
       picker_buffer = buf
+      M.sync_width()
       notify('picker', 'opening', buf)
       api.nvim_create_autocmd('InsertEnter', {buffer=buf,once=true,callback=function()
         notify('picker', 'ready', buf)
       end})
       api.nvim_create_autocmd('BufWipeout', {buffer=buf,once=true,callback=function()
-        picker_buffer = nil; notify('picker', 'closed', buf)
+        picker_buffer = nil
+        -- Telescope may preview the open article. Invalidate the source row
+        -- after its windows close so the reader conceals the front matter again.
+        M.sync_width()
+        vim.schedule(function()
+          local win = content_win()
+          if win then api.nvim__redraw({win=win, range={0,1}, flush=true}) end
+        end)
+        notify('picker', 'closed', buf)
       end})
       actions.select_default:replace(function()
         local prompt = state.get_current_picker(buf):_get_prompt()
@@ -984,7 +1111,7 @@ end
 
 function M.reveal_directory(path)
   if not path or path == '' or path == '.' then M.open('README.md'); return true end
-  if changing_directory then queued_path = path .. '/'; return true end
+  if changing_directory then queued_path = {path .. '/'}; return true end
   local name = path == '' and home or home .. '/' .. path
   if vim.fn.isdirectory(name) ~= 1 then return false end
   close_margins()
@@ -1011,18 +1138,36 @@ function M.find_sections()
   if not buf or vim.bo[buf].filetype ~= 'markdown' then return false end
   local sections = require('blog.markdown').sections(buf)
   if #sections == 0 then M.echo('This document has no sections.'); return false end
-  local top = math.huge
-  for _, section in ipairs(sections) do top = math.min(top, section.level) end
-  local items = {}
-  for i, section in ipairs(sections) do
-    items[i] = string.rep('  ', section.level - top) .. section.title:gsub('%[(.-)%]%b()', '%1')
-  end
+  local items = section_labels(sections)
   local path = vim.b[buf].workspace_page or M.homepath(api.nvim_buf_get_name(buf))
-  return pick(items, 'Jump to a section', 'Sections', {width=0.78,height=0.65}, function(_, index)
+  return pick(items, 'Jump to a section', 'Sections', {layout_config={width=0.78,height=0.65}}, function(_, index)
     local fragment = '#' .. sections[index].id
     -- A published page keeps the section in its address.
     if path and (vim.b[buf].workspace_page or published[path]) then notify('link', fragment)
     else M.jump_to_heading(fragment) end
+  end)
+end
+
+local function source_actions(items, path, directory)
+  if not published[path] then return end
+  if not directory then items[#items+1] = 'Download Source' end
+  items[#items+1] = 'View Source on GitHub'
+end
+
+local function pick_action(items, title, result_title, choose)
+  local normal = api.nvim_get_mode().mode == 'n'
+  return pick(items, title, result_title, {
+    -- Telescope's center layout adds a prompt row and three border rows.
+    layout_config={width={0.76, max=44}, height=#items + 4},
+    get_status_text=function() return '' end,
+  }, function(choice)
+    -- Closing Telescope's prompt restores the file before leaving Insert mode.
+    -- A browser action can return focus and another click to that file immediately.
+    if normal and api.nvim_get_mode().mode == 'i' then
+      api.nvim_create_autocmd('ModeChanged', {pattern='i:n', once=true, callback=function()
+        vim.schedule(function() choose(choice) end)
+      end})
+    else choose(choice) end
   end)
 end
 
@@ -1046,12 +1191,12 @@ local function document_menu(link)
   items[#items+1] = 'Find a File'
   if markdown and #require('blog.markdown').sections(buf) > 0 then items[#items+1] = 'Jump to a Section' end
   vim.list_extend(items, {'Toggle the Explorer', 'Go Back'})
-  if path and published[path] then items[#items+1] = 'View Source on GitHub' end
-  items[#items+1] = 'Open the Apache View'
+  source_actions(items, path, false)
+  items[#items+1] = 'Open Compatibility View'
   -- The menu takes the keyboard, which ends a selection.
   if visual then vim.cmd.normal({args={'\27'}, bang=true}) end
-  return pick(items, path and path ~= '' and vim.fs.basename(path) or home_label, 'Actions',
-    {width=0.78,height=0.65}, function(choice)
+  return pick_action(items, path and path ~= '' and vim.fs.basename(path) or home_label, 'Actions',
+    function(choice)
       if choice == 'Open Link' then M.follow_link(link)
       elseif choice == 'Open Link in New Tab' then M.follow_link(link, true)
       elseif choice == 'Copy Link Address' then notify('link_copy', link)
@@ -1061,6 +1206,7 @@ local function document_menu(link)
       elseif choice == 'Jump to a Section' then vim.schedule(M.find_sections)
       elseif choice == 'Toggle the Explorer' then M.toggle_tree()
       elseif choice == 'Go Back' then notify('back')
+      elseif choice == 'Download Source' then notify('download', path)
       elseif choice == 'View Source on GitHub' then notify('source', path, false)
       else notify('reader', false) end
     end)
@@ -1099,16 +1245,16 @@ function M.explorer_action(row, col, action, link)
   if root then primary = directory_path and 'Open Parent Directory' or (folders_open() and 'Collapse All' or 'Expand All')
   elseif directory then primary = node.open and 'Collapse Folder' or 'Expand Folder' end
   local items = {primary, 'Open in New Tab'}
-  if published[path] then table.insert(items, 'View Source on GitHub') end
+  source_actions(items, path, directory)
   vim.list_extend(items, {'Copy Link', 'Copy Path'})
-  pick(items, root and home_label or node.name, 'File Actions',
-    {width=0.78,height=0.65}, function(choice)
+  pick_action(items, root and home_label or node.name, 'File Actions', function(choice)
       if choice == primary then
         if root and directory_path then M.directory_up()
         elseif root then toggle_folders()
         elseif directory then require('nvim-tree.api').node.open.edit(node)
         else M.open(path) end
       elseif choice == 'Open in New Tab' then notify('file_tab', path, directory)
+      elseif choice == 'Download Source' then notify('download', path)
       elseif choice == 'View Source on GitHub' then notify('source', path, directory)
       else notify('file_copy', path, directory, choice == 'Copy Link' and 'link' or 'path') end
     end)
@@ -1232,7 +1378,7 @@ function M.find_files(opts)
   list('')
   -- Follow the explorer: the home page, then each folder in its order.
   local function rank(path)
-    return home_order[home .. '/' .. path:match('^[^/]+')] or math.huge
+    return home_order[home .. '/' .. path:match('^[^/]+')] or 5
   end
   table.sort(files, function(a, b)
     local dir_a, name_a = a:match('^(.-)([^/]+)$')
@@ -1248,10 +1394,13 @@ function M.find_files(opts)
   local hint = 'Enter or click to open'
   local roomy = vim.o.columns >= 80 and math.floor((vim.o.columns * 0.94 - 4) / 2) >= #hint + 6
   return pick(files, 'Find a file', roomy and hint or 'Files', {
-    width=function(_, cols) return cols < 80 and cols or math.floor(cols * 0.94) end,
-    height=0.85, prompt_position='top',
-    preview_cutoff=0, preview_width=function(_, width) return math.max(1, math.floor((width-4)/2)) end,
-  }, M.open, true, opts and opts.default_text)
+    default_text=opts and opts.default_text,
+    layout_config={
+      width=function(_, cols) return cols < 80 and cols or math.floor(cols * 0.94) end,
+      height=0.85, prompt_position='top',
+      preview_cutoff=0, preview_width=function(_, width) return math.max(1, math.floor((width-4)/2)) end,
+    },
+  }, M.open, true)
 end
 
 local function buffer_path()
@@ -1279,7 +1428,7 @@ _G.BlogOpenHome = function(_, _, button)
 end
 _G.BlogPathRoot = function()
   if directory_path then return home_label end
-  if content_buffer and api.nvim_buf_is_valid(content_buffer) and vim.b[content_buffer].workspace_page then return pages_root end
+  if content_buffer and api.nvim_buf_is_valid(content_buffer) and vim.startswith(api.nvim_buf_get_name(content_buffer), pages_root) then return pages_root end
   return home_label
 end
 _G.BlogBufferPath = buffer_path
@@ -1287,13 +1436,31 @@ _G.BlogBufferModified = function()
   return content_buffer and api.nvim_buf_is_valid(content_buffer) and vim.bo[content_buffer].modified and '+' or ''
 end
 
+local status_separator = ' │ '
+local function status_end(label)
+  local padding = vim.o.columns >= 64 and '  ' or ' '
+  return '│ ' .. label .. padding
+end
+
 _G.BlogDocumentInfo = function()
-  if directory_path then return 'directory' end
+  if directory_path then return status_end(vim.o.columns >= 64 and 'directory' or 'dir') end
   local win = content_win()
   if not win then return '' end
-  local ft = vim.bo[api.nvim_win_get_buf(win)].filetype
+  local buf = api.nvim_win_get_buf(win)
+  local info = vim.bo[buf].filetype
+  if vim.o.columns >= 92 and vim.bo[buf].buftype == '' then
+    local lines = api.nvim_buf_line_count(buf)
+    info = lines .. (lines == 1 and ' line' or ' lines') .. (info == '' and '' or status_separator .. info)
+  end
+  local article = articles[active_path]
+  if article then
+    if vim.o.columns >= 92 then info = article.status .. status_separator .. info
+    elseif vim.o.columns >= 76 then info = article.status
+    elseif vim.o.columns >= 54 then info = article.compact
+    else info = article.watch or article.compact end
+  end
   local progress = require('blog.viewport').progress(win)
-  return (ft ~= '' and ft .. ' │ ' or '') .. progress .. '%'
+  return (info ~= '' and info .. ' ' or '') .. status_end(string.format('%3d%%', progress))
 end
 
 local mode_labels = {
@@ -1302,14 +1469,18 @@ local mode_labels = {
 }
 
 _G.BlogMode = function()
-  return mode_labels[vim.fn.mode():sub(1, 1)] or 'OTHER'
+  local label = mode_labels[vim.fn.mode():sub(1, 1)] or 'OTHER'
+  if vim.o.columns < 64 then return ' ' .. label:sub(1, 1) .. ' ' end
+  local space = 10 - #label
+  local left = math.floor(space / 2)
+  return string.rep(' ', left) .. label .. string.rep(' ', space - left)
 end
 
 function M.update_statusline()
   local cols = vim.o.columns
-  local mode = cols >= 64 and ' %-7.7{v:lua.BlogMode()} │ ' or ' %{strpart(v:lua.BlogMode(),0,1)} '
-  if cols < 48 then mode = '' end
-  local info = cols >= 30 and ' %{v:lua.BlogDocumentInfo()} ' or ''
+  local mode = cols >= 64 and '%10{v:lua.BlogMode()}│ ' or '%3{v:lua.BlogMode()}│ '
+  if cols < 30 then mode = '' end
+  local info = cols >= 30 and ' %{v:lua.BlogDocumentInfo()}' or ''
   local root = '%#BlogHomePath#%@v:lua.BlogOpenHome@%{v:lua.BlogPathRoot()}%T%*'
   local path = '%<%{v:lua.BlogBufferPath()}%{v:lua.BlogBufferModified()}'
   vim.o.statusline = mode .. root .. path .. '%=' .. info
@@ -1322,7 +1493,7 @@ local function configure_shortcuts()
   vim.keymap.set('n', '<Space>s', M.find_sections, {desc='Jump to a section'})
   vim.keymap.set('n', '<Space>e', M.toggle_tree, {desc='Toggle the explorer'})
   vim.keymap.set('n', '<Space>b', function() notify('back') end, {desc='Go back'})
-  vim.keymap.set('n', '<Space>a', static_page, {desc='Open the Apache view'})
+  vim.keymap.set('n', '<Space>a', static_page, {desc='Open compatibility view'})
   vim.keymap.set('n', '<Space>z', '<Cmd>suspend<CR>', {desc='Suspend to the guest shell'})
   vim.keymap.set('n', '<Space>', function()
     vim.keymap.del('n', '<Space>')
@@ -1341,6 +1512,16 @@ function M.setup(rpc_channel, attachment_urls, published_paths, article_info)
   channel = rpc_channel
   attachments = attachment_urls or {}
   articles = article_info or {}
+  for _, article in pairs(articles) do
+    local words = article.words
+    article.status = words .. (words == 1 and ' word' or ' words') .. status_separator .. article.minutes .. ' min read'
+    article.compact = words .. 'w' .. status_separator .. article.minutes .. 'm read'
+    if article.watchMinutes then
+      article.status = article.status .. status_separator .. article.watchMinutes .. ' min watch'
+      article.compact = article.compact .. status_separator .. article.watchMinutes .. 'm watch'
+      article.watch = words .. 'w' .. status_separator .. article.watchMinutes .. 'm watch'
+    end
+  end
   published[''] = true
   for _, path in ipairs(published_paths or {}) do
     published[path] = true
@@ -1357,6 +1538,7 @@ function M.setup(rpc_channel, attachment_urls, published_paths, article_info)
     if not directory_path and not picker_buffer then return content_win(), margins.right end
   end, notify)
   api.nvim_create_autocmd({'WinNew', 'WinClosed', 'BufWinEnter', 'FileType', 'TabEnter'}, {callback=M.sync_width})
+  api.nvim_create_autocmd({'InsertEnter','InsertLeave','TextChanged'}, {pattern='*.md', callback=M.sync_width})
   api.nvim_create_autocmd('QuitPre', {callback=function()
     require('blog.viewport').hide_thumb()
     require('blog.markdown').close_context(api.nvim_get_current_win())
@@ -1374,7 +1556,9 @@ function M.setup(rpc_channel, attachment_urls, published_paths, article_info)
   end
   configure_shortcuts()
   vim.keymap.set('n', '<leader>ff', M.find_files, {desc='Find workspace file'})
-  api.nvim_create_autocmd('VimResized', {callback=function() M.layout(false) end})
+  api.nvim_create_autocmd('VimResized', {callback=function()
+    require('blog.markdown').compose(function() M.layout(false) end)
+  end})
 end
 
 return M

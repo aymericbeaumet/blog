@@ -2,7 +2,10 @@
 {{- $images := where (partialCached "file-images.html" .Page .Page.RelPermalink) "path" $path -}}
 {{- if $images -}}
   {{- $image := index $images 0 -}}
-  {{- if .IsBlock }}<figure><a href="{{ $image.sourceUrl }}?raw=1" target="_blank" rel="noopener noreferrer">{{ end -}}
+  {{- if .IsBlock -}}
+    {{- $href := partial "project-url.html" .Page | default (printf "%s?raw=1" $image.sourceUrl) -}}
+    <figure><a href="{{ $href }}" target="_blank" rel="noopener noreferrer">
+  {{- end -}}
   <img src="{{ $image.url }}" alt="{{ $.PlainText }}" width="{{ $image.width }}" height="{{ $image.height }}" decoding="async" loading="lazy">
   {{- if .IsBlock -}}
     </a>

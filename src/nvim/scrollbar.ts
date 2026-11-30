@@ -9,6 +9,7 @@ interface Viewport {
 	thumbRows: number;
 	endColumn: number;
 	columns: number;
+	fade?: { column: number; width: number; rows: number };
 }
 
 const clamp = (value: number) => Math.min(1, Math.max(0, value));
@@ -30,7 +31,11 @@ export function createScrollbar(
 	track.setAttribute('aria-valuemax', '100');
 	grid.screen.id ||= 'nvim-grid';
 	track.setAttribute('aria-controls', grid.screen.id);
-	host.append(track);
+	const fade = document.createElement('div');
+	fade.className = 'nvim-scroll-fade';
+	fade.setAttribute('aria-hidden', 'true');
+	fade.hidden = true;
+	host.append(fade, track);
 
 	let thumbRows = 0,
 		trackRows = 0,
@@ -65,7 +70,6 @@ export function createScrollbar(
 		});
 	}
 	function move(next: number) {
-		grid.setNormalCursor(false);
 		setValue(next);
 		queued = value;
 		schedule();
@@ -164,6 +168,7 @@ export function createScrollbar(
 		() => {
 			cancelAnimationFrame(frame);
 			track.remove();
+			fade.remove();
 		},
 		{ once: true },
 	);
@@ -171,6 +176,13 @@ export function createScrollbar(
 	return {
 		update(view: Viewport) {
 			const { top, height, lines, fraction, visible, endColumn, columns } = view;
+			fade.hidden = !view.fade;
+			if (view.fade) {
+				fade.style.top = (top / lines) * 100 + '%';
+				fade.style.height = (view.fade.rows / lines) * 100 + '%';
+				fade.style.left = `calc(${view.fade.column} * var(--grid-cell-width))`;
+				fade.style.width = `calc(${view.fade.width} * var(--grid-cell-width))`;
+			}
 			track.hidden = view.thumbRows === 0;
 			if (track.hidden) {
 				cancelAnimationFrame(frame);
@@ -182,7 +194,8 @@ export function createScrollbar(
 			}
 			track.style.top = (top / lines) * 100 + '%';
 			track.style.height = (height / lines) * 100 + '%';
-			track.style.right = (1 - endColumn / columns) * 100 + '%';
+			track.style.right =
+				endColumn === columns ? '0' : `calc(100% - ${endColumn} * var(--grid-cell-width))`;
 			thumbRows = view.thumbRows;
 			trackRows = height;
 			pageStep = visible / (1 - visible);

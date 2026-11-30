@@ -6,8 +6,9 @@
 Neovim filesystem. Hugo mounts the Markdown for its HTML reader and emits a
 catalog containing the same file paths and bytes, the public URLs, and the size
 and URL of each original in `assets/`. Physical directory URLs open the
-corresponding folder in nvim-tree. Legacy tag URLs open generated Markdown
-mounted read-only outside the home directory.
+corresponding folder in nvim-tree. The editable `tags/TAGS.md` index links to
+every published topic. Each topic URL opens a generated, read-only list of
+matching articles in the editor or a directory listing in Apache mode.
 
 A visit that lands on the homepage from elsewhere moves to `/README.md` before
 any other script runs, and the page it leaves paints nothing. A link within the
@@ -28,19 +29,26 @@ directory indexes so static hosts serve the correct content type. A host can
 append a slash on a direct visit. The browser restores the file URL when
 JavaScript is available. Missing URLs in the editor open the closest published
 folder, or the homepage if no parent exists. The workspace migrates saved copies
-from the former filenames on startup. The explorer and file finder hide the tags
-directory and index files. Direct links to legacy tag pages still open the
-corresponding buffers.
+from the former filenames on startup. Hugo derives topic lists from article
+front matter and mounts them outside the writable home directory. The editor
+tree lists them as read-only Markdown files beside `tags/TAGS.md` and reveals
+the current topic on navigation. The file finder uses the physical home.
 
-The Apache-style reader uses ordinary HTML indexes of the same workspace paths,
-with parent links, file sizes, modification times and the public-domain Apache
-directory icons. Published files and image previews have the same address in
-both modes. The homepage opens `README.md` in the reader as well. The listing of
-the home is the same page at `/#directory=`, where parent links and `:Directory`
-lead, and a style rule shows it without JavaScript. Add `?mode=apache` to read
-the static version, or use `:Apache` in Neovim. Removing the mode parameter
-restores the default on capable browsers. No browser preference is saved.
-`:Directory` opens the containing folder.
+The compatibility view centers the article on a white page. Its serif headings,
+underlined links and horizontal rules match the directory listings. The path
+above the title links each directory segment separately. Headings have stable
+fragment links that work without JavaScript. On wide screens, a sticky outline
+uses the right margin beside the centered article and links directly to its
+sections. Physical directories use Apache-style HTML indexes of the same
+workspace paths, with parent links, file sizes, modification times and the
+public-domain Apache directory icons. The home listing starts with README.md,
+followed by the directories in alphabetical order. Published files and image
+previews have the same address in both modes. The homepage opens `README.md` in
+the reader as well. The listing of the home is the same page at `/#directory=`,
+where parent links and `:Directory` lead, and a style rule shows it without
+JavaScript. Add `?mode=apache` to read the static version, or use `:Apache` in
+Neovim. Removing the mode parameter restores the device default. No browser
+preference is saved. `:Directory` opens the containing folder.
 
 Devices whose primary pointer is coarse and cannot hover default to the reader
 in either orientation. Save-Data and 2G connections also default to HTML. The
@@ -107,6 +115,10 @@ immediately with a still background. Both shells support `history` and Up/Down
 recall, including restoring a partially typed command. Each keeps its own recent
 commands in the tab’s session storage across reconnects and reloads.
 
+Enter the Konami code (↑ ↑ ↓ ↓ ← → ← → B A) in the reader, a directory listing,
+Neovim or either shell to visit the Matrix. Choose **Return** or press Escape to
+return to the same session.
+
 The outer shell starts in an empty, writable `/`. Its files and working
 directory stay in memory while SSH runs and are available again after logout.
 The guest starts in `/home/aymeric` and shares its filesystem with Neovim. In
@@ -124,47 +136,63 @@ Once input has been quiet for fifteen seconds, the worker lengthens each sleep
 to 50 ms, or to a second while the page is hidden. Input ends a sleep at once.
 Its virtual home is `/home/aymeric`. It contains the published files and each
 visitor’s saved edits. Click the `~aymeric/` path in the native status line to
-toggle the file tree. The tree starts with assets collapsed. It opens beside the
-document on desktop and above it on phones, with keyboard focus in the text. A
-band marks the open file across its whole row, with its name in the accent
-color. The explorer’s cursor line is a second band, so neither stops where a
-name ends. nvim-tree colors names at Neovim’s user priority, which the open
-file’s color has to exceed. The grid fills the viewport as it resizes. Markdown
-is centered beside the tree and wraps at 80 cells when space allows. In Normal
-mode a click or tap follows the link under the pointer, even if the text reflows
-before release. Dragging across a link selects text. The block cursor stays
-hidden while reading or scrolling. Clicking or tapping into the text or using
-the keyboard reveals it. Insert mode and command prompts keep a visible caret.
+toggle the file tree. Assets and tags sort last in the editor tree and start
+collapsed. Selecting either folder opens it. The tree opens beside the document
+on desktop and above it on phones, with keyboard focus in the text. A band marks
+the open file across its whole row, with its name in the accent color. The
+explorer’s cursor line is a second band, so neither stops where a name ends.
+nvim-tree colors names at Neovim’s user priority, which the open file’s color
+has to exceed. The grid keeps glyphs at their native size during a resize. Its
+last column fills any leftover pixels at the right edge. Markdown wraps at 80
+cells when space allows. The reading column has equal gaps to the explorer on
+the left and the section links on the right. When either is absent, the
+corresponding window edge takes its place. The outline appears when its labels
+have at least 20 columns. With the outline visible, each gap stays between six
+and eight cells, even on a wide desktop. The outline starts level with the
+article body and stays in place while scrolling or switching modes. Choosing a
+section highlights its outline entry and heading and opens its URL fragment. The
+heading lands below the four faded rows, or as high as it can when the jump
+reaches the end of the document. In Normal mode a click or tap follows the link
+under the pointer, even if the text reflows before release. Dragging across a
+link selects text. Normal mode keeps the cursor hidden, including after opening
+a Telescope result. Editing, selections and command prompts show the cursor.
 Plain `j` and `k` move by wrapped screen line. Counted and operator motions
 retain Vim semantics. Wheel scrolling in Normal, Visual and Select modes applies
 each batch of rows as one counted Neovim motion. Selections keep their anchor,
 and custom wheel mappings still receive native mouse input. Reading and editing
-use an unnumbered gutter. The status line reserves a fixed width for the mode so
-the file path stays in place while selecting or editing. It also shows the file
-type and how far the document has scrolled. It reads 0% at the top and 100% when
-the end is visible, including files that fit on one screen. Scrolling stops when
-the last rendered row reaches the bottom of the reading window. Neovim draws a
-one-cell-wide scrollbar in a non-focusable floating window and measures wrapped
-paragraphs and inline images in screen rows. A transparent browser control
-provides drag, touch and keyboard access and exposes scroll progress to
-assistive technology. Standalone images show their source format. Markdown opens
-with folding disabled. The title, dates, content type, reading time, talk
-duration and tags appear together above a subtle horizontal rule. Every Markdown
-document has this header. Its title comes from the front matter, else from the
-heading that opens the file, else from the file name. A project shows the years
-it spans, as in “Since 2021” or “2013–2014”. A native Neovim split holds the
-header from the first screen through the end. Scrolling over the header moves
-the article vertically and keeps the title and tags in place, including during a
-visual selection. The reading view leaves one blank row below the rule and one
-after the last paragraph. Section headings scroll with their text. Insert mode
-exposes the original Markdown for editing. Reading hides whole source rows: the
-ones behind the header, the line of a figure and the link definitions. The
-cursor steps over them, so each key press shows it on a visible row. A wrapped
-list item continues below its own text. Opening another document, from the
-explorer, a link or a directory listing, shows its text, header, explorer and
-margins in the same frame, so the text never moves after it appears. The next
-article takes over the header split, and `compose` in `src/nvim/markdown.lua`
-withholds the header’s own redraws until the windows around the text are final.
+use an unnumbered gutter. The status line separates file details with vertical
+rules. Scroll progress reserves three digits after a single space following the
+last rule, so the file details stay in place as the percentage changes. The path
+stays in place as the mode changes. Published Markdown shows Hugo’s word count
+and reading estimate, plus the video duration for recorded talks. Narrow windows
+abbreviate the count. On the smallest screens, a recording’s watch time takes
+priority over its reading estimate. Wide windows also show the source line count
+and file type. It reads 0% at the top and 100% when the end is visible,
+including files that fit on one screen. Scrolling stops when the last rendered
+row reaches the bottom of the reading window. When earlier rows are above the
+viewport, a gradient dims the first four visible rows of Markdown below the
+header. Neovim draws a one-cell-wide scrollbar in a non-focusable floating
+window and measures wrapped paragraphs and inline images in screen rows. A
+transparent browser control provides drag, touch and keyboard access and exposes
+scroll progress to assistive technology. Standalone images show their source
+format. Markdown opens with folding disabled. The title, dates, talk duration
+and tags appear together above a subtle horizontal rule. Every Markdown document
+has this header. Its title comes from the front matter, else from the heading
+that opens the file, else from the file name. A project shows the years it
+spans, as in “Since 2021” or “Active between 2013 and 2014”. A native Neovim
+split holds the header from the first screen through the end. Scrolling over the
+header moves the article vertically and keeps the title and tags in place,
+including during a visual selection. The reading view leaves one blank row below
+the rule and one after the last paragraph. Section headings scroll with their
+text. Insert mode exposes the original Markdown for editing. Reading hides whole
+source rows: the ones behind the header, the line of a figure and the link
+definitions. The cursor steps over them, so each key press shows it on a visible
+row. A wrapped list item continues below its own text. Opening another document,
+from the explorer, a link or a directory listing, shows its text, header,
+explorer and margins in the same frame, so the text never moves after it
+appears. The next article takes over the header split, and `compose` in
+`src/nvim/markdown.lua` withholds the header’s own redraws until the windows
+around the text are final.
 
 Click a tag such as `#browserify` in an article header, or enter the same query
 in the file finder with Cmd+K (Ctrl+K on Linux and Windows). Telescope matches
@@ -175,17 +203,18 @@ the tag to search all files. Quote tags with spaces, as in
 
 Telescope lists filenames on the left in the order of the explorer and previews
 the selected file on the right, under its path, with the document’s header,
-figures, Markdown and code highlighting. Type to narrow the matches. Moving the
-pointer over a result selects it, as the arrow keys do, and shows its preview.
-Click or tap a result or the preview to open it, or press Enter. A picker acts
-on one press and drops the rest of a double click, which would otherwise reach
-the list that the first press opened or the page that it uncovered. The wheel
-scrolls the pane under the pointer with one counted command per frame and stops
-at its last row. A press on the picker’s frame keeps it open and a press outside
-closes it. Telescope scores a prompt twice as it opens and selects its first
-result each time. A pointer that moves before then names the row to select
-instead, a press waits for the scores, and scoring the same prompt again keeps
-the selection.
+figures, Markdown and code highlighting. Each picker reuses one Markdown preview
+buffer as Ctrl+N and Ctrl+P move through results. Fenced code highlighting runs
+after the selection settles. Type to narrow the matches. Moving the pointer over
+a result selects it, as the arrow keys do, and shows its preview. Click or tap a
+result or the preview to open it, or press Enter. A picker acts on one press and
+drops the rest of a double click, which would otherwise reach the list that the
+first press opened or the page that it uncovered. The wheel scrolls the pane
+under the pointer with one counted command per frame and stops at its last row.
+A press on the picker’s frame keeps it open and a press outside closes it.
+Telescope scores a prompt twice as it opens and selects its first result each
+time. A pointer that moves before then names the row to select instead, a press
+waits for the scores, and scoring the same prompt again keeps the selection.
 
 Tab and Shift+Tab complete native commands such as `:set`. Shift+Escape moves
 keyboard focus from the editor to the page’s skip link. On macOS, Option
@@ -205,18 +234,23 @@ A plain explorer click opens documents and supported images in place. PDF slides
 and archives open in another tab. A mail link opens the mail application
 directly. Shift-click, Command-click (Ctrl-click on Windows and Linux) or a
 middle click opens a separate tab, for an explorer entry as for a link in a
-document. Right-click an entry to open it, copy its path or link, or view a
-published source on GitHub. Right-click a document for the link under the
-pointer, the selection, the file finder, the sections of the page, the explorer,
-browser history, the source on GitHub and the Apache view. `:Sections` and
-Space, s list the headings of the current document and jump to the chosen one,
-which a published page keeps in its address. A click on the first row of the
-explorer folds every folder, and the next one unfolds them. Run `:Reader` to
-read the published HTML.
+document. Right-click an entry to open it, copy its path or link, download its
+published source, or view it on GitHub. **Download Source** saves Markdown with
+its original filename and front matter, or the original file for a media asset.
+Right-click a document for the link under the pointer, the selection, the file
+finder, the sections of the page, the explorer, browser history, source
+downloads, the source on GitHub and the compatibility view (`?mode=apache`).
+`:Sections` and Space, s list the headings of the current document and jump to
+the chosen one, which a published page keeps in its address. A click on the
+first row of the explorer folds every folder, and the next one unfolds them. Run
+`:Reader` to read the published HTML.
 
 Drag the vertical divider to resize the desktop explorer, or the horizontal
-divider above a phone-sized document. Neovim keeps the chosen split size when
-the tree is reopened during that session.
+divider above a phone-sized document. On desktop, the explorer starts at 20% of
+the available columns. Dragging the divider can expand the explorer to 40%. It
+lights up under the pointer and stays highlighted throughout the drag. The
+desktop explorer keeps its chosen percentage when the viewport changes size or
+the tree reopens.
 
 An image buffer is addressed on its folder’s page, as
 `/assets/#file=assets/<filename>`. That page answers any reload, including one
@@ -230,7 +264,10 @@ cold direct visits without a controlling worker receive the original file.
 A successful write stores the changed text under a per-file key in the site's
 local storage. Clearing the site's browser data removes the private workspace.
 If browser storage is unavailable, the editor reports that the save applies only
-to the current session. The site sends no file edits to a server.
+to the current session. The site sends no file edits to a server. When multiple
+historical filenames contain different edits to one file, the workspace mounts
+the alternatives under `recovered/`, `recovered-2/`, and so on. It keeps each
+old storage key until its replacement has been saved.
 
 ## Plugins
 
@@ -257,15 +294,18 @@ mobile splits and link navigation.
 The image.nvim integration uses Hugo’s image dimensions for layout and WebP
 previews for display, twice the pixels of a figure for dense screens. A figure
 sits in the middle of the text column above its centered caption. It spans up to
-the text width, 14 rows and 45% of the window. An image opened on its own fills
-the window above its name. Neither grows past the pixels of its preview. Its
-rows are laid out before the frame that first shows the document, so the text
-below never moves. The browser draws the visible portions in Neovim’s line grid,
-including the portions left visible beneath Telescope and those inside a
-Telescope preview. Original files stay available for native reads from the
-worker on demand. The plugin commits and archive checksums live in
-`scripts/nvim-plugins.json`. A clean build downloads and verifies the sources
-and includes their licenses. Visitors receive all plugins from the blog origin.
+75% of the text width. Picker previews also fit within 14 rows and 45% of the
+window height. Clicking a project illustration opens its website or repository
+in a new tab. Other illustrations open the original image in both readers. An
+image opened from the explorer fills the window above its name. Neither grows
+past the pixels of its preview. Its rows are laid out before the frame that
+first shows the document, so the text below never moves. The browser draws the
+visible portions in Neovim’s line grid, including the portions left visible
+beneath Telescope and those inside a Telescope preview. Original files stay
+available for native reads from the worker on demand. The plugin commits and
+archive checksums live in `scripts/nvim-plugins.json`. A clean build downloads
+and verifies the sources and includes their licenses. Visitors receive all
+plugins from the blog origin.
 
 ## Static delivery
 
@@ -281,9 +321,8 @@ GitHub Pages controls the HTTP response headers. The production service worker
 caches fingerprinted assets on first use, reuses them by content hash and
 removes obsolete entries after a deployment. Page HTML uses normal browser
 navigation and caching. The guest shell loads once the editor is ready, so the
-first Ctrl+Z needs no network. The page’s theme color is the reader’s white, and
-the terminal’s dark background while the login, editor or shell covers it. The
-deployment gives each published file the time of its last commit, which the
-directory indexes show as its modification time. The runtime works on a static
-host without custom cross-origin isolation headers. Licenses ship in
-`/licenses/`.
+first Ctrl+Z needs no network. Browser chrome uses a near-black color for
+Markdown pages and the editor, and white for directory listings. The deployment
+gives each published file the time of its last commit, which the directory
+indexes show as its modification time. The runtime works on a static host
+without custom cross-origin isolation headers. Licenses ship in `/licenses/`.

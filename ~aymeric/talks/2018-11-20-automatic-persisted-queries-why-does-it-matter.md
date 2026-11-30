@@ -1,5 +1,6 @@
 ---
 title: "Automatic Persisted Queries: why does it matter?"
+description: "Slides on GraphQL Automatic Persisted Queries and how sending an identifier for a cached query can reduce the bandwidth clients use."
 category: talk
 tags: [graphql, performance, caching]
 date: 2018-11-20

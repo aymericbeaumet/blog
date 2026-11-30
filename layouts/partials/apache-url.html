@@ -1,6 +1,7 @@
 {{- /* Static page links carry the reader mode even when JavaScript is disabled. */ -}}
 {{- $parts := split . "#" -}}
-{{- $path := index $parts 0 -}}
+{{- /* A Markdown page is served by its directory index on the static host. */ -}}
+{{- $path := replaceRE `^([^?]*\.md)($|\?)` "$1/$2" (index $parts 0) -}}
 {{- $query := cond (in $path "?") "&mode=apache" "?mode=apache" -}}
 {{- $fragment := "" -}}
 {{- if gt (len $parts) 1 -}}{{- $fragment = printf "#%s" (delimit (after 1 $parts) "#") -}}{{- end -}}

@@ -1,5 +1,6 @@
 ---
 title: Properly shim AngularJS applications using Browserify
+description: "Bundle AngularJS, jQuery, and Angular modules with Browserify. A worked example covers missing package entry points and dependencies that expect browser globals."
 tags: [angularjs, browserify, javascript]
 date: 2014-10-12
 ---

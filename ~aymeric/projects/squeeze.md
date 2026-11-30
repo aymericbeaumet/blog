@@ -1,5 +1,6 @@
 ---
 title: "Squeeze: rich data extraction"
+description: "Squeeze is a Rust command-line tool for extracting URLs and code annotations such as TODOs from text, with integrations for Neovim and tmux."
 category: project
 tags: [rust, data, parser, cli]
 date: 2020-01-01

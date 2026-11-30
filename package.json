@@ -16,6 +16,7 @@
 		"lint": "prettier --check '**/*.{css,ts,mts,cts,json,md,yml,yaml}'",
 		"format": "prettier --write '**/*.{css,ts,mts,cts,json,md,yml,yaml}'",
 		"test": "node scripts/test-site.mts",
+		"test:stress": "node scripts/test-stress.mts",
 		"typecheck": "tsc --noEmit"
 	},
 	"devDependencies": {
@@ -23,7 +24,7 @@
 		"diff": "9.0.0",
 		"playwright": "1.65.1",
 		"prettier": "3.10.1",
-		"tar": "7.5.23",
+		"tar": "8.0.4",
 		"typescript": "7.0.2"
 	},
 	"dependencies": {
@@ -36,6 +37,6 @@
 		"node": ">=22.18.0"
 	},
 	"overrides": {
-		"undici-types": "8.13.1"
+		"undici-types": "8.14.0"
 	}
 }

@@ -1,0 +1,4 @@
+{{- /* Static hosts serve Markdown as directory indexes. The bare editor URL redirects here. */ -}}
+{{- $url := .Permalink -}}
+{{- if .IsHome }}{{ $url = "README.md/" | absURL }}{{ end -}}
+{{- return $url -}}

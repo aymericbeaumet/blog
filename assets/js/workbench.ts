@@ -142,7 +142,7 @@ function nearestDirectory(path: string) {
 	}
 	return pagesByRoute.get('');
 }
-function bufferOpened(path: string) {
+function bufferOpened(path: string, reselected = false) {
 	if (navigatingTo && path !== navigatingTo) return;
 	const changed = path !== active;
 	active = path;
@@ -155,7 +155,7 @@ function bufferOpened(path: string) {
 				: (record?.url ?? '/assets/');
 		published.show(new URL(lastDocumentUrl, location.href).pathname).catch(report);
 	}
-	if (!changed || navigatingTo) return;
+	if ((!changed && !(reselected && record && location.hash)) || navigatingTo) return;
 	const url = record ? editorUrl(record.url) : fileUrl(path, false);
 	if (url.href !== location.href) history.pushState(null, '', url);
 }
@@ -211,15 +211,19 @@ function openTab(url: URL) {
 	link.focus();
 }
 
-async function restoreLocation() {
+async function restoreLocation(fresh = false) {
 	const turn = ++navigationId;
 	const directory = hashValue('directory');
 	const record = selectedRecord();
 	const file = locationPath();
+	// A previous trip through history may already have sent an open to the
+	// worker, even when the last buffer it acknowledged is our destination.
+	const openFile =
+		active !== file || navigatingTo !== undefined || (fresh && record && !location.hash);
 	navigatingTo = file;
 	try {
 		const nvim = engine || (await getEngine());
-		if (active !== file) await nvim.open(file);
+		if (openFile) await nvim.open(file, !fresh);
 		if (turn !== navigationId) return;
 		if (directory !== null) await nvim.revealDirectory(directory);
 		else if (!localFile() && location.hash && record) await nvim.jumpToHeading(headingFragment());
@@ -230,7 +234,7 @@ async function restoreLocation() {
 
 function follow(url: URL) {
 	if (url.href !== location.href) history.pushState(null, '', url);
-	restoreLocation().catch(report);
+	restoreLocation(true).catch(report);
 }
 
 function resolveLink(value: string) {
@@ -244,6 +248,7 @@ function resolveLink(value: string) {
 // The editor's address for a link into the workspace. Other links keep theirs.
 function workspaceUrl(url: URL) {
 	if (url.origin !== location.origin && url.origin !== canonicalOrigin) return undefined;
+	if (url.searchParams.has('raw') && mediaByUrl.has(url.pathname)) return undefined;
 	const record = pagesByRoute.get(routeKey(url.pathname));
 	if (record) {
 		const destination = editorUrl(record.url);
@@ -271,6 +276,24 @@ function sourceUrl(path: string, directory: boolean) {
 		home.pathname.replace(/\/$/, '') +
 		(path ? '/' + path.split('/').map(encodeURIComponent).join('/') : '');
 	return home;
+}
+
+function downloadSource(path: string) {
+	const page = filesByPath.get(path);
+	const asset = mediaByPath.get(path);
+	const link = document.createElement('a');
+	if (page && !page.generated) {
+		const url = URL.createObjectURL(new Blob([page.text], { type: 'text/markdown;charset=utf-8' }));
+		link.href = url;
+		// Let the browser start reading the blob before releasing its URL.
+		setTimeout(() => URL.revokeObjectURL(url), 30_000);
+	} else if (asset) {
+		const url = new URL(asset.url, location.href);
+		url.searchParams.set('raw', '1');
+		link.href = url.href;
+	} else return;
+	link.download = path.split('/').pop();
+	link.click();
 }
 
 let clipboardWrite = 0;
@@ -425,6 +448,7 @@ async function getEngine(requestedFile?: string, invocation?: string) {
 				imageMap.set(asset.path, {
 					path: asset.path,
 					url: asset.previewUrl,
+					sourceUrl: asset.url,
 					width: asset.width,
 					height: asset.height,
 					alt: asset.path.split('/').pop(),
@@ -510,6 +534,7 @@ async function getEngine(requestedFile?: string, invocation?: string) {
 			},
 			onFileTab: (path, directory) => openTab(fileUrl(path, directory)),
 			onSource: (path, directory) => openTab(sourceUrl(path, directory)),
+			onDownload: downloadSource,
 			onCopy: (path, directory, kind) => copyFile(path, directory, kind).catch(report),
 			onYank: (text) =>
 				copyText(text).catch(() =>
@@ -582,8 +607,8 @@ document.addEventListener('click', (event) => {
 document.addEventListener(
 	'keydown',
 	(event) => {
-		if (!wantEditor || bootScreen.open || !shellScreen.hidden) return;
 		if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === 'k') {
+			if (!wantEditor || document.querySelector('dialog[open]') || !shellScreen.hidden) return;
 			event.preventDefault();
 			event.stopPropagation();
 			const searching = engine ? engine.findFiles() : getEngine().then((nvim) => nvim.findFiles());

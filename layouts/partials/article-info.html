@@ -1,6 +1,9 @@
-{{- $kind := index (dict "notes" "note" "projects" "project" "talks" "talk") .Section -}}
-{{- $info := dict -}}
-{{- if and $kind (not (partial "folder-index.html" .)) -}}
-  {{- $info = dict "kind" $kind "minutes" (math.Max 1 .ReadingTime) -}}
+{{- $info := dict "words" .WordCount "minutes" (math.Max 1 .ReadingTime) -}}
+{{- if not (partial "folder-index.html" .) -}}
+  {{- with index (dict "notes" "note" "projects" "project" "talks" "talk") .Section -}}
+    {{- $info = merge $info (dict "kind" .) -}}
+  {{- end -}}
 {{- end -}}
+{{- with .Params.timeToWatch }}{{ $info = merge $info (dict "watchMinutes" .) }}{{ end -}}
+{{- with partial "project-url.html" . }}{{ $info = merge $info (dict "projectUrl" .) }}{{ end -}}
 {{- return $info -}}

@@ -55,7 +55,9 @@ export async function testScrollbar(browser: Browser, base: string) {
 					const thumb = await nativeThumb();
 					return page.locator('.nvim-grid').evaluate((grid, { row, height, columns }) => {
 						const bounds = grid.getBoundingClientRect();
-						const left = bounds.right - bounds.width / columns;
+						const probe = grid.querySelector(':scope > span');
+						const cell = probe.getBoundingClientRect().width / probe.textContent.length;
+						const left = bounds.left + (columns - 1) * cell;
 						const lines = grid.querySelectorAll(':scope > [aria-hidden] > div');
 						const errors = Array.from({ length: height }, (_, i) => {
 							const span = lines[row + i].lastElementChild.getBoundingClientRect();
@@ -142,7 +144,7 @@ export async function testScrollbar(browser: Browser, base: string) {
 		await expect
 			.poll(() =>
 				lua(
-					"return vim.fn.line('w0') == 1 and vim.fn.winsaveview().skipcol > 0 and BlogDocumentInfo():match('│ (%d+)%%')",
+					"return vim.fn.line('w0') == 1 and vim.fn.winsaveview().skipcol > 0 and BlogDocumentInfo():match('│%s*(%d+)%%')",
 				),
 			)
 			.toMatch(/^(49|50|51)$/);
@@ -158,26 +160,24 @@ export async function testScrollbar(browser: Browser, base: string) {
 			return paragraph - rule - 1;
 		});
 		assert.equal(openingGap, 1);
+		const ending = page
+			.locator('.nvim-grid span')
+			.filter({ hasText: 'Give it time, and you will be rewarded.' });
+		const bottomGap = () =>
+			rows.evaluateAll((lines) => {
+				const final = lines.findIndex((line) =>
+					line.textContent.includes('Give it time, and you will be rewarded.'),
+				);
+				return lines.length - final - 2;
+			});
 		await bar.focus();
 		await bar.press('End');
 		await expect(bar).toHaveAttribute('aria-valuenow', '100');
 		await bar.press('Escape');
-		const ending = page
-			.locator('.nvim-grid [aria-hidden] > div')
-			.filter({ hasText: 'Give it time, and you will be rewarded.' });
 		await expect(ending).toBeVisible();
-		await expect
-			.poll(() =>
-				rows.evaluateAll((lines) => {
-					const final = lines.findIndex((line) =>
-						line.textContent.includes('Give it time, and you will be rewarded.'),
-					);
-					return lines.length - final - 2;
-				}),
-			)
-			.toBe(openingGap);
+		await expect.poll(bottomGap).toBe(openingGap);
 		const bottom = await ending.boundingBox();
-		await page.mouse.move(bottom.x + bottom.width * 0.75, bottom.y);
+		await page.mouse.move(bottom.x + bottom.width / 2, bottom.y + bottom.height / 2);
 		await page.mouse.wheel(0, 2500);
 		await page.keyboard.press('Control+e');
 		await page.keyboard.press('PageDown');
@@ -186,6 +186,27 @@ export async function testScrollbar(browser: Browser, base: string) {
 		await expect
 			.poll(async () => Number(await bar.getAttribute('aria-valuenow')))
 			.toBeLessThan(100);
+		// The last full screen starts partway through a wrapped paragraph at this size.
+		await page.setViewportSize({ width: 1747, height: 1080 });
+		const fade = page.locator('.nvim-scroll-fade');
+		for (const slug of ['pursue-your-journey', 'concrete-examples', 'final-words', 'final-words']) {
+			await page
+				.locator('.nvim-link[title="#' + slug + '"]')
+				.first()
+				.click();
+			await expect(page).toHaveURL((url) => url.hash === '#' + slug);
+			const title = slug.replaceAll('-', ' ');
+			const heading = rows.filter({ hasText: new RegExp('## ' + title, 'i') });
+			await expect(fade).toBeVisible();
+			await expect
+				.poll(async () => {
+					const [line, gradient] = await Promise.all([heading.boundingBox(), fade.boundingBox()]);
+					return !!line && !!gradient && line.y >= gradient.y + gradient.height - 1;
+				})
+				.toBe(true);
+			if (slug === 'final-words') await expect(bar).toHaveAttribute('aria-valuenow', '100');
+		}
+		await expect.poll(bottomGap).toBe(openingGap);
 		console.log('Scrollbar drag, track clicks, keyboard, wheel, resize and touch passed.');
 	} finally {
 		await context.close();

@@ -1,5 +1,6 @@
 ---
 title: Developers, please nurture your coding experience
+description: "How to make your development environment your own, from learning keyboard shortcuts to choosing tools that make everyday coding more enjoyable."
 tags: [productivity, workstation, mindset]
 date: 2022-08-19
 ---

@@ -1,5 +1,6 @@
 ---
 title: "Resilience: why, how, what?"
+description: "A 27-minute talk on building resilient Node.js services. Explore failure cases in back-end code with a French recording and English slides."
 category: talk
 tags: [resilience, nodejs, french]
 date: 2018-09-27

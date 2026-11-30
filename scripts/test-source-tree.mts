@@ -14,7 +14,7 @@ type Page = {
 	url: string;
 	text: string;
 	generated?: boolean;
-	article?: { kind: string; minutes: number };
+	article?: { kind?: string; words: number; minutes: number };
 	directory?: boolean;
 	aliases: string[];
 	sourceUrl: string;
@@ -130,6 +130,7 @@ async function testNestedDirectory() {
 		await mkdir(join(root, 'layouts/partials'), { recursive: true });
 		for (const name of [
 			'directory-index',
+			'reader-breadcrumbs',
 			'directory-url',
 			'folder-index',
 			'workspace-url',
@@ -147,7 +148,7 @@ async function testNestedDirectory() {
 		await writeFile(join(root, 'layouts/list.html'), '{{ partial "directory-index.html" . }}');
 		await writeFile(
 			join(root, 'layouts/page.html'),
-			'{{ partial "file-path.html" . }} {{ index (partialCached "legacy-routes.html" .Site) .File.Path | jsonify | safeHTML }} {{ .Content }}',
+			'{{ partial "file-path.html" . }} {{ index (partialCached "legacy-routes.html" .Site) .File.Path | jsonify | safeHTML }} {{ .Content }} {{ partial "reader-breadcrumbs.html" .Parent }}',
 		);
 		await writeFile(
 			join(root, 'hugo.toml'),
@@ -174,9 +175,15 @@ async function testNestedDirectory() {
 		assert.match(await html('projects'), /href="\/\?mode=apache#directory=" rel="up"/);
 		assert.match(
 			await html('projects/example'),
-			/href="\/projects\/example\/notes\.md\?mode=apache">notes\.md/,
+			/href="\/projects\/example\/notes\.md\/\?mode=apache">notes\.md/,
 		);
-		assert.ok((await html(doc)).includes(doc));
+		const nested = await html(doc);
+		assert.ok(nested.includes(doc));
+		assert.ok(
+			nested.includes(
+				'<a href="/?mode=apache#directory=">~aymeric/</a><a href="/projects/?mode=apache">projects/</a><a href="/projects/example/?mode=apache" rel="up">example/</a>',
+			),
+		);
 		// The file named after its folder leads the listing and claims no short address.
 		const listing = await html('projects/example');
 		assert.ok(
@@ -262,6 +269,15 @@ export async function testSourceTree(publicDir = resolve('public')) {
 	const sitemap = await readFile(join(publicDir, 'sitemap.xml'), 'utf8');
 	const site = 'https://aymericbeaumet.com';
 	const published = new Set(catalog.map((page) => page.url));
+	const tagIndex = catalog.find((page) => page.path === 'tags/TAGS.md');
+	assert.ok(tagIndex && !tagIndex.generated, 'The home contains an editable tags/TAGS.md');
+	const topics = catalog.filter((page) => page.generated && /^\/tags\/[^/]+\/$/.test(page.url));
+	assert.ok(topics.length > 0);
+	assert.deepEqual(
+		Array.from(tagIndex.text.matchAll(/\]\((\/tags\/[^/)]+\/)\)/g), (match) => match[1]).sort(),
+		topics.map((page) => page.url).sort(),
+		'TAGS.md links to each published topic exactly once',
+	);
 	for (const page of catalog) {
 		const html = await readFile(join(publicDir, page.url, 'index.html'), 'utf8');
 		if (page.directory) {
@@ -276,7 +292,7 @@ export async function testSourceTree(publicDir = resolve('public')) {
 			const href = (match[1] ?? match[2] ?? match[3]).replaceAll('&amp;', '&');
 			if (href.startsWith('#')) continue;
 			const target = new URL(href, site + page.url);
-			if (target.origin === site && published.has(target.pathname))
+			if (target.origin === site && published.has(target.pathname.replace(/\.md\/$/, '.md')))
 				assert.equal(target.searchParams.get('mode'), 'apache', page.url + ' links to ' + href);
 		}
 	}
@@ -296,8 +312,9 @@ export async function testSourceTree(publicDir = resolve('public')) {
 		assert.equal(page.url, route, page.path);
 		const html = await readFile(join(publicDir, route, 'index.html'), 'utf8');
 		const canonical = /<link\s+rel=["']?canonical["']?\s+href=["']?([^"' >]+)/i;
-		assert.equal(html.match(canonical)?.[1], site + route);
-		assert.ok(sitemap.includes('<loc>' + site + route + '</loc>'), route);
+		assert.equal(html.match(canonical)?.[1], site + route + '/');
+		assert.ok(sitemap.includes('<loc>' + site + route + '/</loc>'), route);
+		assert.ok(Number.isInteger(page.article.words) && page.article.words > 0, page.path);
 		const github = 'https://github.com/aymericbeaumet/blog/blob/main/~aymeric/' + page.path;
 		assert.equal(page.sourceUrl, github);
 		assert.ok(
@@ -312,7 +329,7 @@ export async function testSourceTree(publicDir = resolve('public')) {
 			);
 		} else if (folderIndex(page.path)) {
 			// An index lists its folder. It is neither an article nor a feed entry.
-			assert.equal(page.article, undefined, page.path);
+			assert.equal(page.article.kind, undefined, page.path);
 			assert.doesNotMatch(html, /min read|article:published_time|BlogPosting/, page.path);
 			assert.deepEqual(page.aliases, [], page.path);
 			assert.ok(!feed.includes('<link>' + site + route + '</link>'), page.path);
@@ -324,8 +341,8 @@ export async function testSourceTree(publicDir = resolve('public')) {
 					!entry.path.slice(folder.length).includes('/')
 				)
 					assert.ok(
-						html.includes('href="/' + entry.path + '?mode=apache"') ||
-							html.includes('href=/' + entry.path + '?mode=apache'),
+						html.includes('href="/' + entry.path + '/?mode=apache"') ||
+							html.includes('href=/' + entry.path + '/?mode=apache'),
 						page.path + ' lists ' + entry.path,
 					);
 			}
@@ -334,12 +351,20 @@ export async function testSourceTree(publicDir = resolve('public')) {
 			const kind = page.path.split('/')[0].replace(/s$/, '');
 			assert.equal(page.article?.kind, kind, page.path);
 			assert.ok(Number.isInteger(page.article.minutes) && page.article.minutes > 0);
-			assert.ok(html.includes('<li>' + kind + '<'), page.path);
-			assert.ok(html.includes(page.article.minutes + ' min read'), page.path);
-			assert.ok(
-				html.includes('https://github.com/aymericbeaumet/blog/blob/main/~aymeric/' + page.path),
-			);
-			assert.match(html, /<a[^>]+href=["']?\/feed\.xml(?:["' >])/);
+			assert.ok(!html.includes('<li>' + kind + '<'), page.path);
+			const header = html.match(/<header><h1>[\s\S]*?<\/header>/)?.[0];
+			assert.ok(header, page.path);
+			assert.doesNotMatch(header, /\d+ min read/, page.path);
+			if (kind !== 'project') {
+				const date = basename(page.path).slice(0, 10);
+				const label = new Intl.DateTimeFormat('en-US', {
+					dateStyle: 'long',
+					timeZone: 'UTC',
+				}).format(new Date(date));
+				assert.ok(header.includes('>' + label + '</time>'), page.path);
+			}
+			assert.doesNotMatch(html, /<footer\b/, page.path);
+			assert.match(html, /<link[^>]+type=["']?application\/rss\+xml/, page.path);
 			if (/^(notes|talks)\//.test(page.path)) {
 				const item = Array.from(feed.matchAll(/<item>[\s\S]*?<\/item>/g), ([xml]) => xml).find(
 					(xml) => xml.includes('<link>' + site + route + '</link>'),
@@ -368,14 +393,19 @@ export async function testSourceTree(publicDir = resolve('public')) {
 			}
 			for (const address of page.aliases) {
 				const alias = await readFile(join(publicDir, address, 'index.html'), 'utf8');
-				assert.equal(alias.match(canonical)?.[1], site + route);
-				assert.match(alias, /http-equiv=["']?refresh/i);
+				assert.equal(alias.match(canonical)?.[1], site + route + '/');
+				assert.equal(
+					alias.match(/http-equiv=["']?refresh["']? content=["']0;\s*url=([^"']+)/i)?.[1],
+					route + '/',
+					address,
+				);
 				if (!/^\/[^/]+\/$/.test(address)) continue;
 				for (const suffix of ['.md', '.markdown', '.txt', '.raw', '.source']) {
 					const shortcut = '/' + basename(address) + suffix;
 					if (published.has(shortcut)) continue;
 					const raw = await readFile(join(publicDir, shortcut, 'index.html'), 'utf8');
 					assert.equal(raw.match(canonical)?.[1], github);
+					assert.match(raw, /name="robots" content="noindex"/, shortcut);
 				}
 				for (const attachment of page.attachments ?? []) {
 					const name = basename(attachment.path);

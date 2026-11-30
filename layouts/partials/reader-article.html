@@ -1,0 +1,30 @@
+{{- $path := partial "file-path.html" . -}}
+{{- $folder := site.Home -}}
+{{- if and (not .IsHome) .Parent }}{{ $folder = .Parent }}{{ end -}}
+{{- $index := or .IsHome (partial "folder-index.html" .) -}}
+<article class="content-page">
+  <div class="reader-document">
+    <nav class="reader-navigation workspace-path" aria-label="Workspace">{{ partial "reader-breadcrumbs.html" $folder }}{{ path.Base $path }}</nav>
+    {{ if not $index }}
+      <header>
+        <h1>{{ if .Draft }}[Draft] {{ end }}{{ .Title }}</h1>
+        <ul class="reader-info">
+          <li>{{ partial "date.html" . }}</li>
+          {{ with .Params.timeToWatch }}<li>{{ . }} min watch</li>{{ end }}
+        </ul>
+        {{ with .GetTerms "tags" }}
+          <ul class="page-tags" aria-label="Tags">{{ range . }}<li><a href="{{ partial "apache-url.html" .RelPermalink }}">#{{ .LinkTitle }}</a></li>{{ end }}</ul>
+        {{ end }}
+      </header>
+    {{ end }}
+    <div class="reader-body">
+      {{ $outline := .Fragments.ToHTML 2 6 false }}
+      {{ if in $outline "<a " }}
+        <aside class="reader-outline">
+          {{ replace $outline `<nav id="TableOfContents">` `<nav aria-label="On this page">` | safeHTML }}
+        </aside>
+      {{ end }}
+      <div class="reader-content">{{ .Content }}</div>
+    </div>
+  </div>
+</article>

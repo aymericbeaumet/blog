@@ -1,0 +1,17 @@
+{{ define "main" }}
+<article class="content-page">
+  <div class="reader-document">
+    {{ with site.GetPage "/tags/tags" }}
+      <nav class="reader-navigation workspace-path" aria-label="Workspace"><a href="{{ partial "apache-url.html" (partial "workspace-url.html" .) }}" rel="up">All tags</a></nav>
+    {{ end }}
+    <h1>Posts tagged {{ .Title }}</h1>
+    <div class="reader-content">
+      <ul>
+        {{ range .Pages.ByDate.Reverse }}
+          <li><a href="{{ partial "apache-url.html" (partial "workspace-url.html" .) }}">{{ .Title }}</a>{{ with .Description }} — {{ . }}{{ end }}</li>
+        {{ end }}
+      </ul>
+    </div>
+  </div>
+</article>
+{{ end }}

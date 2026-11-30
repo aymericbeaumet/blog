@@ -1,5 +1,6 @@
 ---
 title: "Gors: an experimental Go compiler"
+description: "Gors is an experimental Go compiler that translates Go into Rust. Read about its origins, explore the source, and try the browser playground."
 category: project
 tags: [rust, go, compiler, cli]
 date: 2021-01-01

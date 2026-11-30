@@ -4,10 +4,10 @@
     <meta charset="utf-8">
     {{ partialCached "content-security.html" . }}
     <title>{{ .Title }}</title>
-    <link rel="canonical" href="{{ partial "workspace-url.html" . | absURL }}">
+    <link rel="canonical" href="{{ partial "seo-canonical.html" . }}">
     {{ $redirect := resources.Get "js/redirect.ts" | js.Build (dict "minify" true) | fingerprint }}
     <script src="{{ $redirect.RelPermalink }}" integrity="{{ $redirect.Data.Integrity }}"></script>
-    <meta http-equiv="refresh" content="0; url={{ partial "apache-url.html" (partial "workspace-url.html" .) }}">
+    <meta http-equiv="refresh" content="0; url={{ .RelPermalink }}">
   </head>
-  <body><a href="{{ partial "apache-url.html" (partial "workspace-url.html" .) }}">Continue to {{ .Title }}</a></body>
+  <body><a href="{{ .RelPermalink }}">Continue to {{ .Title }}</a></body>
 </html>

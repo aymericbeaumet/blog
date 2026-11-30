@@ -2,8 +2,8 @@
 	"name": "Aymeric Beaumet",
 	"short_name": "Aymeric Beaumet",
 	"start_url": "/",
-	"background_color": "#ffffff",
-	"theme_color": "#ffffff",
+	"background_color": "#101213",
+	"theme_color": "#101213",
 	"display": "minimal-ui",
 	"icons": [
 		{

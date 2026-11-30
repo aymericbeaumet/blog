@@ -1,0 +1,113 @@
+{{- $canonical := partial "seo-canonical.html" . -}}
+{{- $indexable := partial "seo-indexable.html" . -}}
+{{- $author := site.Params.author -}}
+{{- $home := or .IsHome (and .IsPage (eq .File.Path "README.md")) -}}
+{{- $index := partial "folder-index.html" . -}}
+{{- $article := and .IsPage (not $index) (in (slice "talks" "notes") .Section) -}}
+{{- $project := and .IsPage (not $index) (eq .Section "projects") -}}
+{{- $headline := .Title -}}
+{{- $description := site.Params.description -}}
+{{- if $home -}}
+  {{- $headline = printf "%s — Software Engineer" $author -}}
+{{- else if .IsPage -}}
+  {{- with .Description -}}
+    {{- $description = . -}}
+  {{- else -}}
+    {{- /* Skip a leading heading, screenshot or list when summarizing an index. */ -}}
+    {{- with findRE "(?s)<p>.*?</p>" .Content 1 -}}
+      {{- $description = index . 0 | plainify | htmlUnescape | truncate 180 -}}
+    {{- end -}}
+  {{- end -}}
+{{- else if eq .Kind "term" -}}
+  {{- $headline = printf "Posts tagged %s" .Title -}}
+  {{- $examples := slice -}}
+  {{- range first 2 .Pages.ByDate.Reverse }}{{ $examples = $examples | append .Title }}{{ end -}}
+  {{- $description = printf "Browse %s’s work on %s" $author .Title -}}
+  {{- with $examples }}{{ $description = printf "%s, including %s" $description (delimit . " and ") }}{{ end -}}
+{{- else if or (eq .Kind "section") (eq .Kind "taxonomy") -}}
+  {{- $headline = printf "%s directory" .Title -}}
+  {{- $description = printf "Browse the files in %s’s %s directory." $author (lower .Title) -}}
+{{- else if eq .Kind "404" -}}
+  {{- $headline = "Page not found" -}}
+  {{- $description = "This address could not be found in the workspace." -}}
+{{- end -}}
+{{- $description = replaceRE `\s+` " " $description | strings.TrimSpace -}}
+{{- $title := cond $home $headline (printf "%s | %s" $headline $author) -}}
+{{- $image := dict -}}
+{{- if or $article $project -}}
+  {{- with partialCached "file-images.html" . .RelPermalink -}}
+    {{- $figure := index . 0 -}}
+    {{- with resources.Get $figure.path -}}
+      {{- if reflect.IsImageResourceProcessable . -}}
+        {{- $image = dict "url" (.RelPermalink | absURL) "alt" $figure.alt "width" .Width "height" .Height "type" .MediaType.Type -}}
+      {{- end -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+<title>{{ $title }}</title>
+<link rel="canonical" href="{{ $canonical }}">
+<meta name="description" content="{{ $description }}">
+<meta name="author" content="{{ $author }}">
+{{ if not $indexable }}<meta name="robots" content="noindex,follow">{{ else if $image }}<meta name="robots" content="max-image-preview:large">{{ end }}
+<meta property="og:site_name" content="{{ site.Title }}">
+<meta property="og:locale" content="en_US">
+<meta property="og:type" content="{{ cond $home "profile" (cond $article "article" "website") }}">
+<meta property="og:title" content="{{ $headline }}">
+<meta property="og:description" content="{{ $description }}">
+<meta property="og:url" content="{{ $canonical }}">
+<meta name="twitter:card" content="{{ cond (gt (len $image) 0) "summary_large_image" "summary" }}">
+<meta name="twitter:site" content="@{{ site.Params.xHandle }}">
+<meta name="twitter:creator" content="@{{ site.Params.xHandle }}">
+{{ with $image }}
+<meta property="og:image" content="{{ .url }}">
+<meta property="og:image:type" content="{{ .type }}">
+<meta property="og:image:width" content="{{ .width }}">
+<meta property="og:image:height" content="{{ .height }}">
+<meta property="og:image:alt" content="{{ .alt }}">
+<meta name="twitter:image" content="{{ .url }}">
+<meta name="twitter:image:alt" content="{{ .alt }}">
+{{ end }}
+{{- $homeURL := partial "seo-canonical.html" site.Home -}}
+{{- $person := dict "@type" "Person" "@id" (printf "%s#person" $homeURL) "name" $author "url" $homeURL -}}
+{{- if $article }}
+<meta property="article:author" content="{{ $homeURL }}">
+<meta property="article:published_time" content="{{ .Date.Format "2006-01-02T15:04:05Z07:00" }}">
+{{ if .Lastmod.After .Date }}<meta property="article:modified_time" content="{{ .Lastmod.Format "2006-01-02T15:04:05Z07:00" }}">{{ end }}
+<meta property="article:section" content="{{ .Section }}">
+{{ range .Params.tags }}<meta property="article:tag" content="{{ . }}">{{ end }}
+{{ end -}}
+{{- $graph := slice -}}
+{{- if $home -}}
+  {{- $person = merge $person (dict "jobTitle" "Software Engineer" "sameAs" (slice site.Params.github site.Params.linkedin site.Params.x)) -}}
+  {{- $graph = slice $person
+      (dict "@type" "ProfilePage" "url" $canonical "name" $headline "description" $description "mainEntity" (dict "@id" (index $person "@id")))
+      (dict "@type" "WebSite" "name" site.Title "url" site.BaseURL "publisher" (dict "@id" (index $person "@id"))) -}}
+{{- else if $indexable -}}
+  {{- if or $article $project -}}
+    {{- $type := cond $project "SoftwareSourceCode" (cond (eq .Section "notes") "BlogPosting" "Article") -}}
+    {{- $work := dict "@type" $type "url" $canonical "description" $description "author" $person "mainEntityOfPage" (dict "@type" "WebPage" "@id" $canonical) -}}
+    {{- if $project -}}
+      {{- $work = merge $work (dict "name" .Title) -}}
+      {{- with .Params.github }}{{ $work = merge $work (dict "codeRepository" (printf "https://github.com/%s" .)) }}{{ end -}}
+    {{- else -}}
+      {{- $work = merge $work (dict "headline" .Title "datePublished" (.Date.Format "2006-01-02T15:04:05Z07:00") "wordCount" .WordCount "publisher" $person) -}}
+      {{- if .Lastmod.After .Date }}{{ $work = merge $work (dict "dateModified" (.Lastmod.Format "2006-01-02T15:04:05Z07:00")) }}{{ end -}}
+    {{- end -}}
+    {{- with $image }}{{ $work = merge $work (dict "image" .url) }}{{ end -}}
+    {{- with .Params.tags }}{{ $work = merge $work (dict "keywords" .) }}{{ end -}}
+    {{- $graph = $graph | append $work -}}
+  {{- else -}}
+    {{- $graph = $graph | append (dict "@type" "CollectionPage" "name" $headline "description" $description "url" $canonical) -}}
+  {{- end -}}
+  {{- $items := slice (dict "@type" "ListItem" "position" 1 "name" $author "item" $homeURL) -}}
+  {{- $section := cond (eq .Kind "term") "tags" .Section -}}
+  {{- with site.GetPage (printf "/%s/%s" $section $section) -}}
+    {{- $url := partial "seo-canonical.html" . -}}
+    {{- if ne $url $canonical }}{{ $items = $items | append (dict "@type" "ListItem" "position" 2 "name" .Title "item" $url) }}{{ end -}}
+  {{- end -}}
+  {{- $items = $items | append (dict "@type" "ListItem" "position" (add 1 (len $items)) "name" $headline "item" $canonical) -}}
+  {{- $graph = $graph | append (dict "@type" "BreadcrumbList" "itemListElement" $items) -}}
+{{- end -}}
+{{- with $graph }}
+<script type="application/ld+json">{{ dict "@context" "https://schema.org" "@graph" . | jsonify | safeJS }}</script>
+{{- end }}

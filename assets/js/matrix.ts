@@ -89,11 +89,19 @@ function readInk(shell: HTMLElement) {
 	return ink;
 }
 
+export function visitMatrix() {
+	if (!document.querySelector('.shell-exit-code')) showMatrix();
+}
+
 export function matrixSignOff(shell: HTMLElement) {
-	const message = 'Matrix disconnected. Your coffee is still cold.';
-	const screen = document.createElement('section');
+	return showMatrix(shell);
+}
+
+function showMatrix(shell?: HTMLElement) {
+	const message = shell ? 'Session ended. Thanks for stopping by!' : 'Follow the white rabbit.';
+	const screen = shell ? document.createElement('section') : document.createElement('dialog');
 	screen.className = 'shell-exit-code';
-	screen.setAttribute('aria-label', 'Session ended');
+	screen.setAttribute('aria-label', shell ? 'Session ended' : 'The Matrix');
 	const rain = document.createElement('canvas');
 	rain.setAttribute('aria-hidden', 'true');
 	const panel = document.createElement('div');
@@ -104,24 +112,31 @@ export function matrixSignOff(shell: HTMLElement) {
 	const restart = document.createElement('button');
 	restart.type = 'button';
 	restart.className = 'shell-restart';
-	restart.textContent = 'Start a new session';
+	restart.textContent = shell ? 'Start a new session' : 'Return';
 	restart.setAttribute('aria-description', message);
-	restart.addEventListener('click', () => location.reload(), { once: true });
+	restart.addEventListener('click', shell ? () => location.reload() : dismiss, { once: true });
 	panel.append(caption, restart);
 	screen.append(rain, panel);
 
 	const ctx = rain.getContext('2d');
-	const font = getComputedStyle(shell);
-	const paper = rgb(font.backgroundColor);
-	const cell = Math.max(14, Math.round(parseFloat(font.fontSize)));
 	const columns: { phase: number; speed: number; length: number }[] = [];
 	const reveal = between(800, 950);
 	const motion = matchMedia('(prefers-reduced-motion: reduce)');
-	const ink = ctx && !motion.matches ? readInk(shell) : [];
-	shell.append(screen);
+	const ink = shell && ctx && !motion.matches ? readInk(shell) : [];
+	(shell ?? document.body).append(screen);
+	if (screen instanceof HTMLDialogElement) {
+		screen.showModal();
+		screen.addEventListener('cancel', (event) => {
+			event.preventDefault();
+			dismiss();
+		});
+	}
+	const font = getComputedStyle(shell ?? screen);
+	const paper = shell ? rgb(font.backgroundColor) : night;
+	const cell = Math.max(14, Math.round(parseFloat(font.fontSize)));
 	restart.focus({ preventScroll: true });
 
-	const start = performance.now();
+	const start = performance.now() - (shell ? 0 : dissolve + reveal);
 	let frame = 0;
 	let lastDraw = -Infinity;
 	let shown = -1;
@@ -224,11 +239,13 @@ export function matrixSignOff(shell: HTMLElement) {
 	document.addEventListener('visibilitychange', refresh);
 	motion.addEventListener('change', refresh);
 	refresh();
-	return () => {
+	function dismiss() {
 		cancelAnimationFrame(frame);
 		size.disconnect();
 		document.removeEventListener('visibilitychange', refresh);
 		motion.removeEventListener('change', refresh);
+		if (screen instanceof HTMLDialogElement) screen.close();
 		screen.remove();
-	};
+	}
+	return dismiss;
 }
