@@ -23,7 +23,13 @@
   frame. Change the windows around the text inside `compose` from
   `src/nvim/markdown.lua`, register rows that arrive later with `before_paint`,
   and record the frames of a new navigation path as `scripts/test-frames.mts`
-  does. Set Markdown window options when a document enters a window, since
+  does. Center the prose between the explorer divider and the first column of
+  outline links. Use the viewport edge on either side that has no sidebar. Keep
+  the outline in place through Insert mode. After dragging the divider, check
+  that the rendered title and first paragraph start in the same column at both
+  width limits. Neovim can flush `grid_resize` before sending replacement rows.
+  Keep the previous frame at its original cell size until those rows are ready
+  to paint. Set Markdown window options when a document enters a window, since
   warmed buffers were read in a temporary one.
 - Most visitors use a mouse. In a picker, moving the pointer selects and one
   press opens. Drop the rest of a double click, which would reach whatever that
@@ -36,8 +42,9 @@
   runtime files by exact name, and pack only what Neovim can load. It times its
   own waits by counting the worker’s 1 ms sleeps, so lengthen a sleep only after
   input has been quiet for longer than any such wait.
-- Use Hugo's article type and reading estimate in both readers. Check rendered
-  Markdown links against the static article, including links inside emphasis.
+- Use Hugo’s rendered word count and reading estimate for published Markdown.
+  Check rendered Markdown links against the static article, including links
+  inside emphasis.
 - Keep the published home identical to `./~aymeric/` on disk. Store all original
   media under its `assets/` directory. Verify navigation from the explorer,
   native Neovim commands and browser history.
@@ -56,7 +63,8 @@
 - Author browser code, workers and Node scripts in TypeScript. Run
   `npm run typecheck`, `npm run build` and `npm test` for changes to rendering,
   browser controls or the editor runtime. The browser tests exercise the built
-  site.
+  site. For races between a browser gesture and worker input, hold and release
+  the real RPC messages with `withBacklog` from `scripts/worker-backlog.mts`.
 - Keep dependencies and editor assets self-hosted. See
   [the workspace architecture](docs/workspace.md) for storage and delivery.
 - Use the Node and Hugo versions in `mise.toml` and the committed npm lockfile.

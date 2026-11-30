@@ -259,11 +259,15 @@ async function testBypass(
 			const destination = new URL(await article.getAttribute('href'), page.url()).href;
 			await article.click();
 			const hosted = new URL(destination);
-			if (contextOptions.javaScriptEnabled === false) hosted.pathname += '/';
+			if (contextOptions.javaScriptEnabled !== false)
+				hosted.pathname = hosted.pathname.replace(/\.md\/$/, '.md');
 			await page.waitForURL(hosted.href);
 			assert.ok((await page.locator('#reader').innerText()).length > 150);
 			const canonical = await page.locator('link[rel=canonical]').getAttribute('href');
-			assert.equal(new URL(canonical).pathname, new URL(destination).pathname);
+			assert.equal(
+				new URL(canonical).pathname,
+				new URL(destination).pathname.replace(/\.md$/, '.md/'),
+			);
 			assert.deepEqual(requested, []);
 			if (contextOptions.javaScriptEnabled === false) {
 				await page.goto(base + '/README.md');
@@ -396,8 +400,8 @@ async function leavingSurfaces(
 async function testFirstSurface(browser: Browser, base: string) {
 	const names = (surfaces: Window['bootSurfaces']) => surfaces.map(([name]) => name);
 	const loaded = (page: Page) => page.waitForLoadState('load');
-	const terminal = ['rgb(24, 26, 27)', '#181a1b'];
-	const paper = ['rgb(255, 255, 255)', '#ffffff'];
+	const terminal = ['rgb(11, 12, 14)', '#0b0c0e'];
+	const article = ['rgb(255, 255, 255)', '#ffffff'];
 
 	const reading = (page: Page) => page.locator('#reader h1:visible').first().waitFor();
 	for (const [url, settled] of [
@@ -418,12 +422,14 @@ async function testFirstSurface(browser: Browser, base: string) {
 	surfaces = await firstSurfaces(browser, base + '/', {}, readable, 'lost');
 	assert.deepEqual(names(surfaces), ['terminal', 'reader']);
 	assert.deepEqual(surfaces[0].slice(2), terminal);
-	assert.deepEqual(surfaces[1].slice(2), paper);
+	assert.deepEqual(surfaces[1].slice(2), article);
 	assert.ok(surfaces[1][1] > 2800 && surfaces[1][1] < 3300, 'The reader returns on the budget.');
 
 	surfaces = await firstSurfaces(browser, base + '/?mode=apache', {}, loaded);
 	assert.deepEqual(names(surfaces), ['reader']);
-	assert.deepEqual(surfaces[0].slice(2), paper);
+	assert.deepEqual(surfaces[0].slice(2), article);
+	surfaces = await firstSurfaces(browser, base + '/?mode=apache#directory=', {}, loaded);
+	assert.deepEqual(surfaces[0].slice(2), ['rgb(255, 255, 255)', '#ffffff']);
 	const phone = { hasTouch: true, viewport: { width: 390, height: 844 } };
 	assert.deepEqual(names(await firstSurfaces(browser, base + '/', phone, loaded)), ['reader']);
 }

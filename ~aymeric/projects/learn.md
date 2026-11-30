@@ -1,5 +1,6 @@
 ---
 title: "Learn: teaching programming via JavaScript"
+description: "Interactive JavaScript lessons for first-time programmers. Edit code in the browser and inspect how the value of each variable changes."
 category: project
 tags: [javascript, svelte, sveltekit, vscode]
 date: 2022-01-01

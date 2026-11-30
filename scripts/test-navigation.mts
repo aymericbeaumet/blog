@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import type { Browser, BrowserContextOptions, Locator, Page } from 'playwright';
+import { expect } from 'playwright/test';
 import { gridPoint } from './grid-point.mts';
 import { captureWorker, nativeAssertions } from './test-markdown.mts';
 
@@ -88,6 +90,14 @@ export async function testReaderHome(browser: Browser, base: string) {
 			await up.click();
 			await page.waitForURL(listed);
 			await shows.listing();
+			assert.deepEqual(await page.locator('.directory-index tbody a').allTextContents(), [
+				'README.md',
+				'assets/',
+				'notes/',
+				'projects/',
+				'tags/',
+				'talks/',
+			]);
 			if (scripted) {
 				// The skip link takes the fragment and leaves the listing in place.
 				await page.locator('.skip').focus();
@@ -115,14 +125,49 @@ export async function testReaderHome(browser: Browser, base: string) {
 			await page.waitForURL(listed);
 			await shows.listing();
 			if (scripted) assert.deepEqual(await painted(page), ['listing']);
-			// A link within the site, then a reload, keeps the home's own address.
-			await page.goto(base + articleRoute + '?mode=apache');
-			await page.getByRole('link', { name: 'Aymeric Beaumet', exact: true }).click();
-			await page.waitForURL(base + '/?mode=apache');
+			// The file's breadcrumb opens its directory with the reader mode intact.
+			await page.goto(base + articleRoute + '?mode=apache#sparse-checkouts');
+			const section = page.locator('#sparse-checkouts:target');
+			await expect(section).toBeInViewport();
+			const crumbs = page.locator('.workspace-path a');
+			assert.deepEqual(await crumbs.allTextContents(), ['~aymeric/', 'notes/']);
+			await crumbs.first().click();
+			await page.waitForURL(listed);
+			await shows.listing();
+			await page.goBack();
+			await page.waitForURL((url) => url.hash === '#sparse-checkouts');
+			if (!scripted) await page.setViewportSize({ width: 390, height: 844 });
+			await up.click();
+			await page.waitForURL(base + '/notes/?mode=apache');
+			await page.getByRole('link', { name: 'NOTES.md', exact: true }).click();
+			await page.waitForURL((url) => url.pathname.replace(/\/$/, '') === '/notes/NOTES.md');
+			assert.equal(new URL(page.url()).searchParams.get('mode'), 'apache');
+			// A same-site visit, then a reload, keeps the home's own address.
+			await page.goto(base + '/?mode=apache', { referer: page.url() });
 			await shows.readme();
 			await page.reload();
 			await shows.readme();
 			assert.equal(page.url(), base + '/?mode=apache');
+			await page.goto(base + talkRoute + '?mode=apache');
+			const path = page.locator('.workspace-path');
+			assert.equal(await path.textContent(), '~aymeric/' + talk);
+			for (const width of [320, 1440]) {
+				await page.setViewportSize({ width, height: 800 });
+				const geometry = await path.evaluate((element) => {
+					const filename = document.createRange();
+					filename.selectNodeContents(element.lastChild);
+					element.scrollLeft = element.scrollWidth;
+					return {
+						lines: filename.getClientRects().length,
+						end: filename.getBoundingClientRect().right,
+						right: element.getBoundingClientRect().right,
+						overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+					};
+				});
+				assert.equal(geometry.lines, 1, 'The talk filename stays on one line at ' + width);
+				assert.ok(geometry.end <= geometry.right + 1, 'The full filename can be read');
+				assert.ok(geometry.overflow <= 1, 'The path fits the page');
+			}
 		} finally {
 			await context.close();
 		}
@@ -219,7 +264,7 @@ export async function testNavigation(browser: Browser, base: string) {
 	try {
 		await page.goto(base);
 		await editorFile(page, 'README.md');
-		assert.equal(await themeColor(), '#181a1b');
+		assert.equal(await themeColor(), '#0b0c0e');
 		await native(
 			"require('blog_workspace').open('notes/2018-02-14-behold-z-the-unsung-jewel-that-rethinks-shell-navigation.md')",
 		);
@@ -234,7 +279,10 @@ export async function testNavigation(browser: Browser, base: string) {
 		await native(
 			"require('blog_workspace').open('notes/2021-02-13-prevent-chromedp-chromium-zombie-processes-from-stacking.md');vim.fn.search('^_TLDR');vim.cmd('normal! zt')",
 		);
-		const jump = page.locator('.nvim-link[title="#the-solution"]').first();
+		const jump = page
+			.locator('.nvim-link[title="#the-solution"]')
+			.filter({ hasText: 'end of this note' })
+			.first();
 		await jump.waitFor();
 		assert.match(
 			await jump.evaluate((node) => node.parentElement.textContent),
@@ -247,9 +295,17 @@ export async function testNavigation(browser: Browser, base: string) {
 			"require('blog_workspace').open('link-wrap.md');vim.api.nvim_buf_set_lines(0,0,-1,false,{...});vim.cmd('redraw!')",
 			'_TLDR: if you are looking for the solution, jump to the [end of this note](#the-solution)._',
 		);
-		await jump.waitFor();
+		const wrapped = page.locator('.nvim-link[title="#the-solution"]');
+		await wrapped.first().waitFor();
 		assert.doesNotMatch(await page.locator('.nvim-grid').innerText(), /\]\(#the-solution\)/);
-		const fragments = await page.locator('.nvim-link[title="#the-solution"]').allTextContents();
+		const fragments = await wrapped.allTextContents();
+		assert.equal(
+			fragments
+				.map((part) => part.trim())
+				.join(' ')
+				.replace(/\s+/g, ' '),
+			'end of this note',
+		);
 		assert.ok(
 			fragments.every((text) => !text.endsWith('  ')),
 			'Wrap padding is outside the link.',
@@ -285,7 +341,9 @@ export async function testNavigation(browser: Browser, base: string) {
 			await page.waitForFunction(
 				() => {
 					const text = document.querySelector('.nvim-grid')?.textContent;
-					return text?.includes('File Actions') && text.includes('INSERT');
+					return (
+						text?.includes('File Actions') && text.includes('INSERT') && text.includes('Copy Path')
+					);
 				},
 				null,
 				{ timeout: 3500 },
@@ -294,6 +352,22 @@ export async function testNavigation(browser: Browser, base: string) {
 			for (const choice of ['Open in New Tab', 'View Source on GitHub', 'Copy Link', 'Copy Path'])
 				assert.ok(grid.includes(choice), choice);
 		};
+		async function downloadSource(path: string) {
+			const original = page.url();
+			const [download] = await Promise.all([
+				page.waitForEvent('download', { timeout: 5000 }),
+				click('Download Source'),
+			]);
+			assert.equal(download.suggestedFilename(), path.split('/').at(-1));
+			assert.deepEqual(
+				await readFile(await download.path()),
+				await readFile(new URL('../~aymeric/' + path, import.meta.url)),
+			);
+			assert.equal(page.url(), original);
+			await page.waitForFunction(
+				() => !document.querySelector('.nvim-grid')?.textContent?.includes('Download Source'),
+			);
+		}
 		if (browser.browserType().name() === 'chromium') {
 			await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: base });
 			for (const [option, expected] of [
@@ -325,6 +399,12 @@ export async function testNavigation(browser: Browser, base: string) {
 			null,
 			{ timeout: 4000 },
 		);
+		await click('I’m a French', 'right');
+		await downloadSource('README.md');
+		await menu();
+		await downloadSource(article);
+		await click(' prevent-chromedp-', 'right');
+		await downloadSource(image);
 		await click('2018-11-20');
 		await editorFile(page, talk);
 		// PDF handling is browser-specific. Headless WebKit downloads it, while
@@ -397,7 +477,7 @@ export async function testNavigation(browser: Browser, base: string) {
 		await page.keyboard.press('Enter');
 		await page.waitForURL(base + articleRoute + '?mode=apache');
 		assert.match(await page.locator('#reader').innerText(), /Sparse checkouts/);
-		assert.equal(await page.getByText('Open Neovim', { exact: true }).count(), 0);
+		await expect(page.getByRole('link', { name: 'Open in Neovim' })).toHaveCount(0);
 		assert.equal(await themeColor(), '#ffffff');
 		assert.deepEqual(await page.locator('.page-tags a').allInnerTexts(), ['#git', '#performance']);
 		let runtimeRequests = 0;
@@ -412,7 +492,7 @@ export async function testNavigation(browser: Browser, base: string) {
 		await page.reload();
 		assert.equal(await page.locator('.nvim-grid, #boot-screen[open]').count(), 0);
 		assert.equal(runtimeRequests, 0);
-		await page.goto(base + articleRoute);
+		await page.goto(base + articleRoute + '?mode=neovim');
 		await editorFile(page, article);
 		await page.goto(base + '/?mode=apache#directory=');
 		await page.getByRole('link', { name: 'README.md', exact: true }).click();
@@ -483,8 +563,13 @@ export async function testNavigation(browser: Browser, base: string) {
 		await page.goto(base + '/#file=' + encodeURIComponent(movedEdits[0][0]));
 		await editorFile(page, article);
 		assert.equal(page.url(), base + articleRoute);
-		await page.waitForFunction(() =>
-			document.querySelector('.nvim-grid')?.textContent.includes('Private edit of posts/'),
+		await page.waitForFunction(
+			(path) =>
+				Array.from(document.querySelectorAll('.nvim-article-title'), (line) =>
+					line.textContent.trim(),
+				).join(' ') ===
+				'Private edit of ' + path,
+			movedEdits[0][0],
 		);
 		for (const [oldPath, newPath] of movedEdits) {
 			assert.deepEqual(

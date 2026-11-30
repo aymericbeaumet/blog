@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import type { Browser, Page } from 'playwright';
+import { expect } from 'playwright/test';
 import { gridPoint } from './grid-point.mts';
-import { captureWorker, nativeAssertions } from './test-markdown.mts';
+import { withBacklog } from './worker-backlog.mts';
+import { captureWorker, expectArticleCentered, nativeAssertions } from './test-markdown.mts';
 
 type Editor = { page: Page; lua: ReturnType<typeof nativeAssertions> };
 
@@ -10,16 +12,19 @@ const sparse = {
 	entry: '2022-07-23-faster-git',
 	title: 'Faster git clones with sparse checkouts',
 	opening: 'We at REKKI',
+	section: 'Shallow clones',
 };
 const z = {
 	entry: '2018-02-14-behold-z',
 	title: 'Behold z, the unsung jewel',
 	opening: 'I spend a fair amount of time',
+	section: 'z?',
 };
 const home = {
 	entry: 'README.md',
 	title: 'Aymeric Beaumet',
 	opening: 'I’m a French software engineer',
+	section: 'Explore',
 };
 // A project opens with a figure, whose rows arrive with the text below it.
 const gors = {
@@ -90,13 +95,141 @@ async function headerKeepsItsRows({ lua }: Editor) {
 async function wideLayout({ page, lua }: Editor) {
 	// Between headers with and without a row of details, in both directions.
 	for (const article of [sparse, z, home, sparse]) {
-		const frames = await watchFrames(page, [article.title, article.opening]);
+		const frames = await watchFrames(page, [article.title, article.opening, article.section]);
 		await press(page, article.entry);
 		await onScreen(page, article.opening);
 		const shown = (await frames()).filter(([, opening]) => opening >= 0);
 		assert.equal(shown.length, 1, `${article.entry} moved after it appeared: ${shown.join(' | ')}`);
-		const [[title, opening]] = shown;
+		const [[title, opening, section]] = shown;
 		assert.ok(title >= 0 && title < opening, 'The header appears with the text');
+		assert.equal(section, opening, 'The outline starts level with the first row of prose');
+	}
+	// The last heading is too close to EOF to sit at the top. Every painted
+	// frame of a jump should already put it at its bounded position.
+	const conclusion = page.locator('.nvim-link[title="#conclusion"]');
+	const outlinePosition = await conclusion.boundingBox();
+	const jumpFrames = await watchFrames(page, ['## Conclusion']);
+	await conclusion.click();
+	await page.waitForURL((url) => url.hash === '#conclusion');
+	const accent = 'rgb(255, 255, 255)';
+	await expect(conclusion).toHaveCSS('color', accent);
+	await onScreen(page, '## Conclusion');
+	const heading = page
+		.locator('.nvim-grid span:not(.nvim-link)')
+		.filter({ hasText: /^(?:## )?Conclusion\s*$/ });
+	await expect(heading).toHaveCSS('background-color', 'rgb(57, 66, 77)');
+	const visible = (await jumpFrames()).filter(([row]) => row >= 0);
+	assert.equal(visible.length, 1, 'The last section moves after its first paint: ' + visible);
+	assert.deepEqual(
+		await conclusion.boundingBox(),
+		outlinePosition,
+		'The outline moved during a section jump',
+	);
+	await expect(conclusion).not.toHaveCSS('color', accent);
+	await expect(heading).not.toHaveCSS('background-color', 'rgb(57, 66, 77)');
+	const again = await watchFrames(page, ['## Conclusion']);
+	await conclusion.click();
+	await expect(conclusion).toHaveCSS('color', accent);
+	await expect(heading).toHaveCSS('background-color', 'rgb(57, 66, 77)');
+	assert.ok(
+		(await again()).every(([row]) => row === visible[0][0]),
+		'Repeated section click moved the text',
+	);
+	// An unchanged fragment must still jump back after the reader scrolls away.
+	await lua("vim.cmd('normal! ggzt')");
+	await onScreen(page, sparse.opening);
+	await conclusion.click();
+	await onScreen(page, '## Conclusion');
+	await press(page, sparse.entry);
+	await onScreen(page, sparse.opening);
+	await page.waitForURL((url) => !url.hash);
+	await page.goBack();
+	await onScreen(page, '## Conclusion');
+	await press(page, z.entry);
+	await onScreen(page, z.opening);
+	await press(page, sparse.entry);
+	await onScreen(page, sparse.opening);
+
+	// Keep the last complete grid while a busy editor has yet to acknowledge
+	// the browser's new dimensions. Superseded sizes should never reach it.
+	const renderedTitle = page.locator('.nvim-article-title').first();
+	const titleLeft = (await renderedTitle.boundingBox()).x;
+	const titleFont = await renderedTitle.evaluate((title) => getComputedStyle(title).fontSize);
+	const viewport = page.viewportSize();
+	const duringResize = await watchFrames(page, [sparse.title, sparse.opening]);
+	const sent = await withBacklog(page, async () => {
+		for (const width of [800, 480, 1250, viewport.width]) {
+			await page.setViewportSize({ ...viewport, width });
+			await page.evaluate(
+				() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+			);
+			assert.equal(
+				(await renderedTitle.boundingBox()).x,
+				titleLeft,
+				'The previous grid stretched during resize',
+			);
+			assert.equal(
+				await renderedTitle.evaluate((title) => getComputedStyle(title).fontSize),
+				titleFont,
+				'The previous grid switched to the phone font before its replacement arrived',
+			);
+		}
+	});
+	assert.ok(sent <= 1, `A stalled worker received ${sent} intermediate resize requests`);
+	assert.ok(
+		(await duringResize()).every(([title, opening]) => title >= 0 && opening >= 0),
+		'The title and body must remain painted throughout the resize',
+	);
+	// Neovim flushes a new grid's dimensions before it sends the actual rows.
+	// This settled resize must paint the new article directly over the old one.
+	const settled = await watchFrames(page, [sparse.title, sparse.opening]);
+	await page.setViewportSize({ ...viewport, width: viewport.width + 70 });
+	await page.waitForFunction(() => {
+		const grid = document.querySelector('.nvim-grid > [aria-hidden]');
+		return Math.abs(grid.getBoundingClientRect().width - innerWidth) <= 1;
+	});
+	assert.ok(
+		(await settled()).every(([title, opening]) => title >= 0 && opening >= 0),
+		'Neovim briefly painted an empty grid while resizing',
+	);
+	// A drag also passes through pixels between two terminal column widths.
+	// The explorer's text must keep its glyph size and position at every step.
+	const cellWidth = await page
+		.locator('.nvim-grid > span')
+		.evaluate((probe) => probe.getBoundingClientRect().width / 64);
+	const start = Math.ceil(Math.ceil((viewport.width + 70) / cellWidth) * cellWidth);
+	const glyphs = [];
+	for (let width = start; width < start + Math.floor(cellWidth) - 1; width++) {
+		await page.setViewportSize({ ...viewport, width });
+		await page.waitForFunction(
+			() =>
+				Math.abs(
+					document.querySelector('.nvim-grid > [aria-hidden]').getBoundingClientRect().width -
+						innerWidth,
+				) < 1,
+		);
+		glyphs.push(
+			await page
+				.locator('.nvim-tree-entry')
+				.filter({ hasText: 'README.md' })
+				.first()
+				.evaluate((entry) => {
+					const range = document.createRange();
+					range.selectNodeContents(entry);
+					const { left, width } = range.getBoundingClientRect();
+					return [left, width];
+				}),
+		);
+	}
+	assert.deepEqual(
+		glyphs,
+		glyphs.map(() => glyphs[0]),
+		'Resizing between terminal columns distorted the explorer text',
+	);
+	await expectArticleCentered(page);
+	for (const path of ['projects/gors.md', 'talks/2018-09-27-resilience-why-how-what.md']) {
+		await lua("require('blog_workspace').open(...)", path);
+		await expectArticleCentered(page);
 	}
 	// An explorer click composes the windows. A native command paints the
 	// document from an autocommand.
@@ -156,6 +289,19 @@ async function narrowLayout(editor: Editor) {
 	await headerKeepsItsRows(editor);
 }
 
+async function wrappedHeading({ page }: Editor) {
+	await page.evaluate(() => {
+		location.hash = 'modules-fetching-their-dependencies-on-the-global-context';
+	});
+	await onScreen(page, '### Modules fetching');
+	const spans = page.locator('.nvim-grid span:not(.nvim-link)');
+	const first = spans.filter({ hasText: /### Modules fetching/ });
+	const last = spans.filter({ hasText: /^(?:global )?context\s*$/ });
+	await expect(first).toHaveCSS('background-color', 'rgb(57, 66, 77)');
+	await expect(last).toHaveCSS('background-color', 'rgb(57, 66, 77)');
+	assert.ok((await first.boundingBox()).y < (await last.boundingBox()).y);
+}
+
 // A session can begin on a listing, whose window never held a document.
 async function listingSession({ page, lua }: Editor) {
 	await lua("require('blog_workspace').prepare_document(...)", sparse.path);
@@ -168,10 +314,12 @@ async function listingSession({ page, lua }: Editor) {
 }
 
 export async function testFrames(browser: Browser, base: string) {
+	const angular = '/notes/2014-10-12-properly-shim-angularjs-applications-using-browserify.md';
 	for (const [check, url, width] of [
 		[wideLayout, base, 1390],
 		[narrowLayout, base, 700],
 		[listingSession, base + '/notes/', 1390],
+		[wrappedHeading, base + angular, 320],
 	] as const) {
 		const context = await browser.newContext({
 			viewport: { width, height: 900 },

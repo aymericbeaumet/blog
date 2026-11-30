@@ -2,7 +2,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const { randomUUID } = require('node:crypto');
 const path = require('node:path');
-const { create, extract } = require('tar');
+const { createSync, extractSync } = require('tar');
 const packPlugins = require('./pack-plugins.cts');
 const runtimeEntry = require('./runtime-entry.cts');
 
@@ -102,10 +102,9 @@ module.exports = async function packRuntime() {
 	const staging = destination + '.' + randomUUID();
 	const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'blog-nvim-'));
 	try {
-		extract({
+		extractSync({
 			cwd,
 			file: source,
-			sync: true,
 			strict: true,
 			preserveOwner: false,
 			filter: (name, entry) => runtimeEntry(name, entry) && needed(name),
@@ -128,7 +127,7 @@ module.exports = async function packRuntime() {
 			fs.mkdirSync(path.dirname(target), { recursive: true });
 			fs.copyFileSync(projectFile, target);
 		}
-		create({ cwd, file: staging, sync: true, portable: true, noMtime: true, gzip: { level: 9 } }, [
+		createSync({ cwd, file: staging, portable: true, noMtime: true, gzip: { level: 9 } }, [
 			'runtime',
 			'plugins',
 			'nvim_version.lua',

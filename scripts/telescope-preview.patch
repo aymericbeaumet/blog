@@ -1,0 +1,23 @@
+--- lua/telescope/previewers/buffer_previewer.lua
++++ lua/telescope/previewers/buffer_previewer.lua
+@@ -430,11 +430,15 @@
+       set_bufnr(self, bufnr)
+       vim.bo[bufnr].modifiable = true
+ 
+-      vim.schedule(function()
+-        if api.nvim_buf_is_valid(bufnr) then
+-          utils.win_set_buf_noautocmd(preview_winid, bufnr)
+-        end
+-      end)
++      if opts.sync_window then
++        utils.win_set_buf_noautocmd(preview_winid, bufnr)
++      else
++        vim.schedule(function()
++          if api.nvim_buf_is_valid(bufnr) then
++            utils.win_set_buf_noautocmd(preview_winid, bufnr)
++          end
++        end)
++      end
+ 
+       vim.wo[preview_winid].winhl = "Normal:TelescopePreviewNormal"
+       vim.wo[preview_winid].signcolumn = "no"

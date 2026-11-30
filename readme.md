@@ -43,6 +43,15 @@ npx playwright install chromium --only-shell
 npm test
 ```
 
+The full suite includes stress tests. Run `npm run test:stress` after a build to
+repeat them on their own. They exercise interleaved saves, browser history and
+pointer input with the editor worker held busy, compare the browser grid with
+Neovim’s screen, and check every published article across reader widths. The
+randomized sequences use fixed seeds so failures can be replayed. The standalone
+runner defaults to Chromium. With the corresponding Playwright browser
+installed, use `npm run test:stress -- firefox` or
+`npm run test:stress -- webkit` to repeat the same scenarios.
+
 A push to `main` runs the build and browser tests, then deploys `public/` to
 GitHub Pages. See the [workspace architecture](docs/workspace.md) for routing,
 local storage, and asset caching.

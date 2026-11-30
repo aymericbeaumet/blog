@@ -2,20 +2,20 @@
 	{
 		"name": "mini.clue",
 		"repo": "nvim-mini/mini.clue",
-		"commit": "62e9e38c3dc4b7d429f1b6e28d96f96cdff71132",
-		"sha256": "7b49eefaaa50212273afb2c6e1c897b477d6858d1a3500edf99dd4995f115004"
+		"commit": "7e27c1661b3d562e780ab06c996a3934034f5859",
+		"sha256": "be6c72d7f35c05e29b1d7f93a300b292dfa66b5a6159a91308a1dbd774c9c2b8"
 	},
 	{
 		"name": "nvim-tree",
 		"repo": "nvim-tree/nvim-tree.lua",
-		"commit": "9a2e0006d42f292eb3ade7dfdff201a7429a780c",
-		"sha256": "f4ac9392c0380260136165e2c0a14dc14b0cb52485e506dff395be6bf3dc2a7d"
+		"commit": "2b36f4a7bfbd1c5fb522770fc060aad7cf75ed73",
+		"sha256": "c42bcd2e50e09f75a4073fbabfb67fc2205161b3a74b8b4a7848be0eccba9e06"
 	},
 	{
 		"name": "telescope",
 		"repo": "nvim-telescope/telescope.nvim",
-		"commit": "5255aa27c422de944791318024167ad5d40aad20",
-		"sha256": "8d665ecb1801a1245428a476c0ad9a7fefc1051967f69241d145ebf5abc1fb2b"
+		"commit": "1e1bab730218eaf97fce743be3f56e51075928ac",
+		"sha256": "3740b5d6499412bc053477745d467024904b773bae6ec14e21fcc18b46f5767d"
 	},
 	{
 		"name": "plenary",

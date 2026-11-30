@@ -1,6 +1,12 @@
 baseURL: https://aymericbeaumet.com/
 locale: en_US
 title: Aymeric Beaumet
+enableRobotsTXT: true
+
+# CI restores authored file mtimes from Git before building. A project's
+# starting year or a note's publication date is not its last edit.
+frontmatter:
+  lastmod: ['lastmod', 'modified', ':fileModTime']
 
 security:
   exec:
@@ -70,7 +76,7 @@ imaging:
 
 params:
   author: Aymeric Beaumet
-  description: Aymeric Beaumet’s personal Neovim workspace. Read his engineering notes, explore his projects, and watch his talks.
+  description: Aymeric Beaumet is a software engineer in Paris and a co-founder of Beside. Explore his Go and Rust projects, engineering notes, and conference talks.
   email: hi@aymericbeaumet.com
   github: https://github.com/aymericbeaumet
   githubRepo: aymericbeaumet/blog

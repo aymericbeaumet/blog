@@ -86,7 +86,7 @@ async function finderPointer(editor: Editor) {
 	// That press was the picker's and places no cursor in the document.
 	await expect.poll(() => filetype(editor)).toBe('markdown');
 	await page.waitForTimeout(150);
-	const block = '.nvim-grid span[style*="background-color: rgb(245, 185, 108)"]';
+	const block = '.nvim-grid span[style*="rgb(245, 185, 108)"][style*="color: rgb(24, 26, 27)"]';
 	assert.equal(await page.locator(block).count(), 0);
 
 	// A pointer that moves while the finder opens keeps its row, though
@@ -114,6 +114,20 @@ async function finderPointer(editor: Editor) {
 	await page.mouse.down();
 	await page.mouse.up();
 	await page.waitForURL(base + '/projects/pimp.md');
+	await expect(page.locator(block)).toHaveCount(0);
+
+	await openFinder(editor);
+	await page.keyboard.type('dotfiles');
+	await expect.poll(selected).toBe('projects/dotfiles.md');
+	await page.keyboard.press('Enter');
+	await page.waitForURL(base + '/projects/dotfiles.md');
+	await expect.poll(() => filetype(editor)).toBe('markdown');
+	await expect(page.locator('.nvim-grid')).toHaveAttribute('data-mode', 'normal');
+	await expect(page.locator(block)).toHaveCount(0);
+	await page.keyboard.press('v');
+	await expect(page.locator(block)).toHaveCount(1);
+	await page.keyboard.press('Escape');
+	await expect(page.locator(block)).toHaveCount(0);
 }
 
 // A wheel gesture moves the preview once per frame, however many rows it spans.
@@ -181,7 +195,11 @@ async function previewWheel(editor: Editor) {
 
 // The first row of the explorer folds every folder, then unfolds them.
 async function rootRow({ page }: Editor) {
-	const root = await gridPoint(page, '~aymeric/');
+	const label = page.locator('.nvim-tree-entry').filter({ hasText: '~aymeric/' }).first();
+	const [labelX, y] = await gridPoint(page, '~aymeric/');
+	const root = [3, y] as const;
+	assert.match(await label.locator('..').textContent(), /^  ~aymeric\//);
+	assert.ok(labelX > root[0]);
 	await expect.poll(() => gridText(page)).toContain('⌄ notes');
 	await page.mouse.click(...root);
 	await expect.poll(() => gridText(page)).toContain('› notes');
@@ -190,8 +208,15 @@ async function rootRow({ page }: Editor) {
 	await expect.poll(() => gridText(page)).toContain('⌄ talks');
 	const unfolded = await gridText(page);
 	// Each index leads its folder, and the originals stay folded.
-	for (const name of ['NOTES.md', 'PROJECTS.md', 'TALKS.md', '› assets'])
+	for (const name of ['NOTES.md', 'PROJECTS.md', 'TALKS.md', '› assets', '› tags'])
 		assert.ok(unfolded.includes(name), name);
+	assert.ok(unfolded.indexOf('TALKS.md') < unfolded.indexOf('› assets'));
+	assert.ok(unfolded.indexOf('› assets') < unfolded.indexOf('› tags'));
+	assert.ok(!unfolded.includes('TAGS.md'));
+	await press(page, '› tags');
+	await expect.poll(() => gridText(page)).toContain('TAGS.md');
+	await press(page, '⌄ tags');
+	await expect.poll(() => gridText(page)).not.toContain('TAGS.md');
 	assert.ok(unfolded.indexOf('NOTES.md') < unfolded.indexOf('2022-08-19'));
 }
 
@@ -218,7 +243,10 @@ async function explorerRows({ page }: Editor) {
 	assert.notEqual(open.bands[0], idle.bands[0]);
 	assert.notEqual(open.ink, idle.ink, 'The open file takes its own color');
 
-	await press(page, 'gors.md');
+	const rowEnd = page.locator('.nvim-tree-space[title="~aymeric/projects/gors.md"]').last();
+	await rowEnd.hover();
+	assert.equal(await rowEnd.evaluate((cell) => getComputedStyle(cell).cursor), 'pointer');
+	await rowEnd.click();
 	await expect.poll(() => look('gors.md')).toEqual(open);
 	assert.deepEqual((await look('README.md'))!.bands, idle.bands);
 
@@ -238,6 +266,15 @@ async function documentMenu(editor: Editor) {
 	await expect.poll(() => gridText(page)).toContain('Beside');
 	await press(page, 'Beside', 'right');
 	await expect.poll(() => gridText(page)).toContain('Open Link in New Tab');
+	const menuSize = () =>
+		lua<[number, number, number]>(
+			picker +
+				'return {vim.api.nvim_win_get_width(picker.results_win), vim.api.nvim_win_get_height(picker.results_win), #picker.finder.results}',
+		);
+	const [width, height, choices] = await menuSize();
+	assert.ok(width <= 44, 'The desktop action menu fits a single column of commands.');
+	assert.equal(height, choices, 'Each menu option gets one result row.');
+	assert.doesNotMatch(await gridText(page), /\d+ \/ \d+/);
 	if (context.browser()!.browserType().name() === 'chromium') {
 		await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: base });
 		await press(page, 'Copy Link Address');
@@ -253,6 +290,9 @@ async function documentMenu(editor: Editor) {
 	await press(page, 'working on a monorepo', 'right');
 	await expect.poll(() => gridText(page)).toContain('Jump to a Section');
 	assert.ok(!(await gridText(page)).includes('Open Link'), 'Plain text offers no link');
+	const [, plainHeight, plainChoices] = await menuSize();
+	assert.ok(plainChoices < choices);
+	assert.equal(plainHeight, plainChoices);
 	await press(page, 'Jump to a Section');
 	await expect.poll(() => gridText(page)).toContain('Shallow clones');
 	// The second press of a double click meets the list that the first one
@@ -305,20 +345,44 @@ async function otherTabs({ page, context, lua, base }: Editor) {
 // A figure sits in the middle of the text column, above its caption. Reading
 // keys never leave the cursor on a row that the reader cannot see.
 async function figures({ page, lua }: Editor) {
-	await lua("require('blog_workspace').open('projects/gors.md')");
+	const rule = page
+		.locator('.nvim-grid span')
+		.filter({ hasText: /^─{20,}$/ })
+		.first();
+	const cell = await page
+		.locator('.nvim-grid > span')
+		.evaluate((probe) => probe.getBoundingClientRect().width / probe.textContent.length);
+	const openProject = async (destination: string) => {
+		const context = page.context();
+		const source = page.url();
+		await context.route(destination, (route) => route.fulfill({ body: 'Project' }));
+		try {
+			const [tab] = await Promise.all([
+				page.waitForEvent('popup'),
+				page.locator('.nvim-image').first().click(),
+			]);
+			await tab.waitForURL(destination);
+			assert.equal(page.url(), source);
+			await tab.close();
+		} finally {
+			await context.unroute(destination);
+		}
+	};
+	// Portrait and landscape figures share a width, even on short windows.
+	for (const project of ['learn', 'die2nite-enhancer', 'gors']) {
+		await lua(`require('blog_workspace').open('projects/${project}.md')`);
+		const picture = page.locator(`.nvim-image[src*="${project}--"]`).first();
+		await picture.waitFor();
+		const { x, width } = (await picture.boundingBox())!;
+		const column = await rule.boundingBox();
+		const middle = column.x + column.width / 2;
+		assert.ok(Math.abs(x + width / 2 - middle) <= cell, project + ' picture is centered');
+		assert.ok(Math.abs(width - column.width * 0.75) <= cell * 2, project + ' figure width');
+		if (project === 'die2nite-enhancer')
+			await openProject('https://github.com/aymericbeaumet/die2nite-enhancer');
+	}
 	const image = page.locator('.nvim-image').first();
-	await image.waitFor();
-	const column = await lua<number[]>(
-		'local i = vim.fn.getwininfo(vim.api.nvim_get_current_win())[1]; return {i.wincol - 1 + i.textoff, math.min(80, i.width - i.textoff), vim.o.columns}',
-	);
-	const cell = page.viewportSize()!.width / column[2];
-	const middle = (column[0] + column[1] / 2) * cell;
 	const box = (await image.boundingBox())!;
-	assert.ok(Math.abs(box.x + box.width / 2 - middle) <= cell, 'The picture is centered');
-	assert.ok(
-		box.height > 10 * (page.viewportSize()!.height / 38),
-		'The picture is large enough to read',
-	);
 	const caption = page
 		.locator('.nvim-grid span')
 		.filter({ hasText: /The Gors playground/ })
@@ -327,7 +391,10 @@ async function figures({ page, lua }: Editor) {
 	const label = (await caption.boundingBox())!;
 	const written = text.trim().length * cell;
 	const left = label.x + (text.length - text.trimStart().length) * cell;
-	assert.ok(Math.abs(left + written / 2 - middle) <= cell, 'The caption is centered');
+	assert.ok(
+		Math.abs(left + written / 2 - (box.x + box.width / 2)) <= cell,
+		'The caption is centered',
+	);
 	assert.ok(label.y >= box.y + box.height - 1, 'The caption follows the picture');
 
 	const hidden = `
@@ -346,8 +413,10 @@ async function figures({ page, lua }: Editor) {
 	await page.keyboard.press('g');
 	await page.waitForTimeout(60);
 	assert.equal(await lua(hidden), false);
-	// A picture opened on its own takes the window, around its name.
-	await image.click();
+	await openProject('https://gors.aymericbeaumet.com/');
+	assert.ok(page.url().includes('/projects/gors.md'));
+	// Opening the file from the workspace still gives it a full image buffer.
+	await lua("require('blog_workspace').open('assets/gors--playground.png')");
 	await page.waitForFunction(
 		() => document.body.dataset.activeFile === 'assets/gors--playground.png',
 	);

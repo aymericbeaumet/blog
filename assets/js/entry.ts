@@ -1,10 +1,48 @@
 import { opensEditor } from './mode.ts';
-import { prestart } from './prestart.ts';
-import { selectAssetPreview } from './reader.ts';
+import { editorAssets, importModule, prestart } from './prestart.ts';
+import { enableOutlineFeedback, selectAssetPreview } from './reader.ts';
 
 const body = document.body;
 // The head script is moving a landing visit to README.md.
 if (!document.documentElement.classList.contains('leaving')) {
+	const konami = 'UUDDLRLRBA';
+	const keys: Record<string, string> = {
+		ArrowUp: 'U',
+		ArrowDown: 'D',
+		ArrowLeft: 'L',
+		ArrowRight: 'R',
+		b: 'B',
+		a: 'A',
+	};
+	let sequence = '';
+	window.addEventListener(
+		'keydown',
+		(event) => {
+			const key =
+				event.isComposing ||
+				event.repeat ||
+				event.metaKey ||
+				event.ctrlKey ||
+				event.altKey ||
+				event.shiftKey
+					? undefined
+					: keys[event.key];
+			sequence = key ? (sequence + key).slice(-konami.length) : '';
+			// Arrows still navigate. Once the directions match, keep B and A out of the buffer.
+			if (!sequence.endsWith(konami.slice(0, -1)) && sequence !== konami) return;
+			event.preventDefault();
+			event.stopImmediatePropagation();
+			if (sequence === konami) {
+				sequence = '';
+				const assets = editorAssets();
+				void importModule<typeof import('./shell.ts')>(assets.shell, assets.shellIntegrity)
+					.then(({ visitMatrix }) => visitMatrix())
+					.catch((error) => console.error('Unable to open the Matrix', error));
+			}
+		},
+		true,
+	);
+
 	// Static hosts serve a directory's index.html as HTML regardless of its name.
 	// Expose the workspace filename after the host's directory redirect.
 	if (body.dataset.file?.endsWith('.md') && location.pathname.endsWith('.md/')) {
@@ -28,5 +66,7 @@ if (!document.documentElement.classList.contains('leaving')) {
 		document.head.append(script);
 		// The mode is settled, so the editor's own downloads can overlap this one.
 		prestart();
+	} else {
+		enableOutlineFeedback();
 	}
 }

@@ -1,5 +1,6 @@
 ---
 title: "Die2Nite Enhancer"
+description: "A look at the JavaScript browser extension that added interface improvements and third-party integrations to Die2Nite between 2013 and 2014."
 category: project
 tags: [javascript, browser]
 date: 2013-01-01

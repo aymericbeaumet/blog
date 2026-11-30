@@ -10,8 +10,11 @@ export interface WorkspaceAsset {
 	height?: number;
 }
 export interface ArticleInfo {
-	kind: string;
+	kind?: string;
+	words: number;
 	minutes: number;
+	watchMinutes?: number;
+	projectUrl?: string;
 }
 export interface StartOptions {
 	host: HTMLElement;
@@ -29,11 +32,12 @@ export interface StartOptions {
 	onPage?(path: string, target: string, newTab: boolean): void;
 	onFileTab?(path: string, directory: boolean): void;
 	onSource?(path: string, directory: boolean): void;
+	onDownload?(path: string): void;
 	onCopy?(path: string, directory: boolean, kind: string): void;
 	onYank?(text: string): void;
 	onReader?(directory: boolean): void;
 	onBack?(): void;
-	onOpen?(path: string): void;
+	onOpen?(path: string, reselected: boolean): void;
 	onMode?(mode: string): void;
 	onSuspend?(): void;
 	onExit?(error?: Error): void;
@@ -63,6 +67,7 @@ export async function startNeovim({
 	onPage = () => {},
 	onFileTab = () => {},
 	onSource = () => {},
+	onDownload = () => {},
 	onCopy = () => {},
 	onYank = () => {},
 	onReader = () => {},
@@ -87,7 +92,9 @@ export async function startNeovim({
 	let observer: ResizeObserver;
 	let session: Session;
 	let input: ReturnType<typeof bindInput>;
-	let lastSize = '';
+	let requested: [number, number];
+	let sent: [number, number];
+	let resizing = false;
 	let started = false,
 		picking = false;
 	function dispose() {
@@ -118,18 +125,27 @@ export async function startNeovim({
 			}),
 		);
 	}
-	function resize() {
-		const [cols, rows] = grid.size();
-		const size = cols + 'x' + rows;
-		if (lastSize !== size) {
-			lastSize = size;
-			session.notify('nvim_ui_try_resize', [cols, rows]);
+	async function resize() {
+		requested = grid.size();
+		if (resizing || (sent[0] === requested[0] && sent[1] === requested[1])) return;
+		resizing = true;
+		// A busy WASI worker only needs the latest dimensions. Preserve the
+		// current screen while the outstanding request catches up.
+		try {
+			while (!controller.signal.aborted && (sent[0] !== requested[0] || sent[1] !== requested[1])) {
+				sent = requested;
+				await session.call('nvim_ui_try_resize', sent);
+			}
+		} catch (error) {
+			if (!controller.signal.aborted) onMessage(String(error));
+		} finally {
+			resizing = false;
 		}
 	}
-	function open(path: string) {
+	function open(path: string, preserveView = false) {
 		if (path !== '/' && !isHomePath(path.replace(/\/$/, '')))
 			return Promise.reject(new Error('Expected a file path inside ~aymeric/'));
-		return lua('open', path);
+		return lua('open', path, preserveView);
 	}
 	try {
 		const mounted: MountedFile[] = await workspace.mount();
@@ -161,7 +177,7 @@ export async function startNeovim({
 			(method, params) => {
 				if (method === 'redraw') grid.redraw(params);
 				else if (method === 'workspace_viewport') scrollbar.update(params[0]);
-				else if (method === 'workspace_open') onOpen(params[0]);
+				else if (method === 'workspace_open') onOpen(params[0], params[1] === true);
 				else if (method === 'workspace_picker') {
 					picking = params[0] !== 'closed';
 					host.classList.toggle('picker-open', picking);
@@ -170,6 +186,7 @@ export async function startNeovim({
 				else if (method === 'workspace_page') onPage(params[0], params[1], params[2] === true);
 				else if (method === 'workspace_file_tab') onFileTab(params[0], params[1]);
 				else if (method === 'workspace_source') onSource(params[0], params[1]);
+				else if (method === 'workspace_download') onDownload(params[0]);
 				else if (method === 'workspace_file_copy') onCopy(params[0], params[1], params[2]);
 				else if (method === 'workspace_yank') onYank(params[0]);
 				else if (method === 'workspace_back') onBack();
@@ -191,8 +208,9 @@ export async function startNeovim({
 			(entries) => workspace.detach(entries),
 		);
 		const [channel] = await session.call<[number, unknown]>('nvim_get_api_info');
+		sent = grid.size();
 		await session.call('nvim_ui_attach', [
-			...grid.size(),
+			...sent,
 			{ ext_linegrid: true, ext_hlstate: true, rgb: true },
 		]);
 		await lua(
@@ -206,7 +224,7 @@ export async function startNeovim({
 			const { attachImages } = await import('./images.ts');
 			imageView = await attachImages({ session, grid, images, channel });
 		}
-		await open(initialPath);
+		await open(initialPath, true);
 		await lua('layout', true);
 		// Deliver the composed tree and document to the grid before exposing the editor.
 		await session.call('nvim_command', ['redraw!']);
@@ -215,6 +233,9 @@ export async function startNeovim({
 			session,
 			controller.signal,
 			{
+				get active() {
+					return picking;
+				},
 				press(row, col, clicks, entry) {
 					if (!picking) return false;
 					// A picker acts on one press. The rest of a double click may have
@@ -268,7 +289,12 @@ export async function startNeovim({
 					dispose();
 				}
 			},
-			jumpToHeading: (fragment: string) => lua('jump_to_heading', fragment),
+			async jumpToHeading(fragment: string) {
+				const target = await lua('jump_to_heading', fragment);
+				if (typeof target !== 'string') return false;
+				grid.flashSection(fragment, target);
+				return true;
+			},
 			revealDirectory(path: string) {
 				const directory = path.replace(/\/$/, '');
 				if (path !== '' && !isHomePath(directory)) return Promise.resolve(false);

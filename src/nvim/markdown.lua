@@ -17,7 +17,7 @@ local function tag_group(name)
   if not group then
     group = 'BlogTag' .. (#tag_names + 1)
     tag_names[#tag_names+1], tag_groups[name] = name, group
-    api.nvim_set_hl(0, group, {fg='#9ed4c8', underline=true})
+    api.nvim_set_hl(0, group, {fg='#bec4d0', underline=true})
   end
   return group
 end
@@ -65,17 +65,33 @@ local function front_matter(lines, last)
   return fields, tags
 end
 
--- A project spans years, as its date does in the static reader.
+local months = {
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+}
+
+-- Read calendar fields directly so a timezone conversion cannot change the day.
+local function calendar_date(value)
+  if not value then return end
+  local year, month, day = value:match('^(%d%d%d%d)%-(%d%d)%-(%d%d)$')
+  if not year then
+    year, month, day = value:match('^(%d%d%d%d)%-(%d%d)%-(%d%d)[Tt ]%d%d:')
+  end
+  local name = year and months[tonumber(month)]
+  if not name or tonumber(day) < 1 or tonumber(day) > 31 then return value end
+  return string.format('%s %d, %s', name, tonumber(day), year)
+end
+
 local function period(fields, kind)
   local date, last = fields.date, fields['until']
   local from = kind == 'project' and date and date:match('^%d%d%d%d')
   if from then
     local to = last and last:match('^%d%d%d%d')
     if not to then return 'Since ' .. from end
-    return to == from and from or from .. '–' .. to
+    return to == from and ('Active in ' .. from) or ('Active between ' .. from .. ' and ' .. to)
   end
-  if date and last then return date .. ' – ' .. last end
-  return date
+  if date and last then return calendar_date(date) .. ' – ' .. calendar_date(last) end
+  return calendar_date(date)
 end
 
 local function header_parts(fields, tags, article)
@@ -85,8 +101,6 @@ local function header_parts(fields, tags, article)
   end
   local kind = article and article.kind or fields.category
   add(period(fields, kind), 'Comment')
-  add(kind, 'Comment')
-  if article then add(article.minutes .. ' min read', 'Comment') end
   add(fields.timeToWatch and fields.timeToWatch .. ' min watch', 'Comment')
   for _, item in ipairs(tags) do add('#' .. item.name, tag_group(item.name)) end
   return parts
@@ -257,14 +271,17 @@ function M.wrap_parts(parts, width, gap)
   return rows
 end
 
-local function summary(buf, doc, width, matched_tag)
+local function summary(buf, doc, width, matched_tag, preview)
   doc.summaries = doc.summaries or {}
-  if not matched_tag and doc.summaries[width] then return doc.summaries[width] end
+  local cache_key = preview and -width or width
+  if not matched_tag and doc.summaries[cache_key] then return doc.summaries[cache_key] end
   -- A document without a title of its own is known by its file name.
   local name = vim.fn.fnamemodify(api.nvim_buf_get_name(buf), ':t')
-  local rows = M.wrap_parts({{doc.title or (name ~= '' and name or '[No Name]'), 'Title'}}, width, 1)
+  local title_width = preview and width or math.max(1, math.floor(width * 0.8))
+  local rows = M.wrap_parts({{doc.title or (name ~= '' and name or '[No Name]'), 'Title'}}, title_width, 1)
   table.insert(rows, 1, {})
   local metadata = doc.metadata
+  if not preview and width >= 60 and #metadata > 0 then rows[#rows+1] = {} end
   if matched_tag then
     metadata = vim.tbl_map(function(part)
       local label = part[1]
@@ -276,13 +293,25 @@ local function summary(buf, doc, width, matched_tag)
   end
   vim.list_extend(rows, M.wrap_parts(metadata, width, 2))
   rows[#rows+1] = {{string.rep('─', width), 'BlogArticleRule'}}
-  if not matched_tag then doc.summaries[width] = rows end
+  if not matched_tag then doc.summaries[cache_key] = rows end
   return rows
 end
 
 local function reading_width(win)
   local info = vim.fn.getwininfo(win)[1]
   return math.max(1, info.width - info.textoff)
+end
+
+-- Leave room for the split separator and two rows of editable text.
+local function header_height(rows, total_height)
+  return math.min(rows, math.max(1, total_height - 3))
+end
+
+function M.outline_top(win, total_height)
+  if total_height < 4 then return 0 end
+  local buf = api.nvim_win_get_buf(win)
+  local rows = summary(buf, document(buf), reading_width(win))
+  return header_height(#rows, total_height) + 1
 end
 
 local contexts, pending = {}, {}
@@ -363,17 +392,23 @@ local function update_context(owner)
   local rect = vim.fn.getwininfo(state.win)[1]
   local indent = math.max(0, info.wincol - rect.wincol + info.textoff)
   local width = math.max(1, math.min(info.width - info.textoff, rect.width - indent))
-  local available = math.max(1, rect.height + info.height - 2)
+  local total_height = rect.height + info.height + 1
   if state.doc == doc and state.width == width and state.indent == indent
-      and rect.height == math.min(available, state.rows) then return end
+      and rect.height == header_height(state.rows, total_height) then return end
   local rows = summary(buf, doc, width)
   local text, highlights = {}, {}
   for line, chunks in ipairs(rows) do
     local parts, col = {string.rep(' ', indent)}, indent
     for _, chunk in ipairs(chunks) do
-      parts[#parts+1] = chunk[1]
-      highlights[#highlights+1] = {line-1,col,col+#chunk[1],chunk[2]}
-      col = col + #chunk[1]
+      local value, group = chunk[1], chunk[2]
+      if group == 'Title' then
+        -- Reserve the full text column for the proportional, read-only title.
+        value = value .. string.rep(' ', width - vim.fn.strdisplaywidth(value))
+        group = 'BlogArticleTitle'
+      end
+      parts[#parts+1] = value
+      highlights[#highlights+1] = {line-1,col,col+#value,group}
+      col = col + #value
     end
     text[line] = table.concat(parts)
   end
@@ -384,7 +419,7 @@ local function update_context(owner)
     api.nvim_buf_set_extmark(state.buf,context_ns,mark[1],mark[2],{end_col=mark[3],hl_group=mark[4]})
   end
   vim.bo[state.buf].modifiable = false
-  local height = math.min(available, #rows)
+  local height = header_height(#rows, total_height)
   if height ~= rect.height then
     view = view or api.nvim_win_call(owner, vim.fn.winsaveview)
     api.nvim_win_set_height(state.win, height)
@@ -521,7 +556,7 @@ local function render_frontmatter(win, buf, doc, width)
   end
   -- Without a source row to stand on, the text starts the window.
   if doc.head_last == 0 then return end
-  local rows = summary(buf, doc, width, tag)
+  local rows = summary(buf, doc, width, tag, true)
   local below = {}
   for i = 2, #rows do below[#below+1] = rows[i] end
   api.nvim_buf_set_extmark(buf, state.ns, 0, 0, {
@@ -575,10 +610,14 @@ function M.setup(preview)
     end
   end
   api.nvim_create_autocmd('InsertEnter', {buffer=buf, callback=function()
+    -- Revealing wrapped front matter can scroll the cursor while the header
+    -- still occupies its split. Restore the view once those rows are free.
+    local view = vim.fn.winsaveview()
     vim.b[buf].blog_editing_source = true
     api.nvim_buf_clear_namespace(buf, definition_ns, 0, -1)
     document(buf).preview = false
     refresh()
+    vim.fn.winrestview(view)
   end})
   api.nvim_create_autocmd({'InsertLeave', 'TextChanged'}, {buffer=buf, callback=function()
     vim.b[buf].blog_editing_source = false
@@ -595,12 +634,21 @@ function M.sections(buf)
   return document(buf).sections
 end
 
+local section_target = api.nvim_create_namespace('blog_section_target')
+
 function M.jump_to_heading(fragment)
   local row = document().anchors[fragment:gsub('^#', '')]
   if not row then return false end
-  api.nvim_win_set_cursor(0, {row, 0})
-  vim.cmd('normal! zt')
-  return true
+  local buf = api.nvim_get_current_buf()
+  local group = 'BlogSectionTarget' .. buf .. '_' .. row
+  -- The special color carries a group identity without changing the Markdown
+  -- text color. Neovim projects its range through wraps and concealment.
+  api.nvim_set_hl(0, group, {default=true, sp='#ffffff'})
+  api.nvim_buf_set_extmark(buf, section_target, row-1, 0, {
+    id=1, end_col=#vim.fn.getline(row), hl_group=group, hl_mode='combine',
+  })
+  require('blog.viewport').jump_to_row(row)
+  return group
 end
 
 local function visit_links(line, doc, visit)

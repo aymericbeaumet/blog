@@ -10,6 +10,8 @@ export async function testProseWrapping(
 	await lua(
 		"require('blog_workspace').open('notes/2022-08-19-developers-please-nurture-your-coding-experience.md')",
 	);
+	const fade = page.locator('.nvim-scroll-fade');
+	await expect(fade).toBeHidden();
 	async function show(pattern: string) {
 		await lua("vim.fn.search(..., 'w');vim.cmd('normal! zt')", pattern);
 	}
@@ -43,11 +45,15 @@ export async function testProseWrapping(
 	}
 	await lua('vim.cmd.normal({args={string.char(5)},bang=true})');
 	assert.ok(await lua('return vim.wo.smoothscroll and vim.fn.winsaveview().skipcol > 0'));
+	await expect(fade).toBeVisible();
+	await expect(page.locator('.nvim-grid')).not.toContainText('<<<');
 	assert.equal(
 		(await screenLines())[0],
 		body[1],
 		'Scrolling a wrapped row to the top preserves every displayed character.',
 	);
+	await lua("vim.cmd('normal! gg0zt')");
+	await expect(fade).toBeHidden();
 	await show('^The last one is a story');
 	const paragraphRows = async () => {
 		const lines = await screenLines();

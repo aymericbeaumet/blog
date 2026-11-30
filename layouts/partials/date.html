@@ -1,12 +1,13 @@
 {{- $date := .Date -}}
-{{- $isYearOnly := and (eq ($date.Format "01") "01") (eq ($date.Format "02") "01") -}}
-{{- with .Params.until -}}
-	{{- $until := time.AsTime . -}}
-	<time datetime="{{ $date.Format "2006-01-02" }}" title="Project active between {{ $date.Format "2006" }} and {{ $until.Format "2006" }}">{{ $date.Format "2006" }}–{{ $until.Format "2006" }}</time>
+{{- if eq .Section "projects" -}}
+  {{- $year := $date.Format "2006" -}}
+  {{- with .Params.until -}}
+    {{- $end := (time.AsTime .).Format "2006" -}}
+    {{ if eq $year $end }}Active in <time datetime="{{ $year }}">{{ $year }}</time>{{ else }}Active between <time datetime="{{ $year }}">{{ $year }}</time> and <time datetime="{{ $end }}">{{ $end }}</time>{{ end }}
+  {{- else -}}
+    Since <time datetime="{{ $year }}">{{ $year }}</time>
+  {{- end -}}
 {{- else -}}
-	{{- if $isYearOnly -}}
-		<time datetime="{{ $date.Format "2006" }}" title="Project active since {{ $date.Format "2006" }}">Since {{ $date.Format "2006" }}</time>
-	{{- else -}}
-		<time datetime="{{ $date.Format "2006-01-02" }}" title="Published on {{ $date.Format "Monday, January 2, 2006" }}">{{ $date.Format "2006 Jan" }} {{ partial "ordinal-day.html" $date }}</time>
-	{{- end -}}
+  <time datetime="{{ $date.Format "2006-01-02" }}">{{ $date.Format "January 2, 2006" }}</time>
+  {{- with .Params.until }} – <time datetime="{{ (time.AsTime .).Format "2006-01-02" }}">{{ (time.AsTime .).Format "January 2, 2006" }}</time>{{ end -}}
 {{- end -}}

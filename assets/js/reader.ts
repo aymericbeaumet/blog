@@ -64,3 +64,21 @@ export function selectAssetPreview(reader: HTMLElement) {
 		);
 	}
 }
+
+export function enableOutlineFeedback() {
+	const outline = document.querySelector<HTMLElement>('.reader-outline');
+	let highlights: Animation[] = [];
+	outline?.addEventListener('click', (event) => {
+		if (event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+		const link = (event.target as Element).closest<HTMLAnchorElement>('a[href^="#"]');
+		if (!link) return;
+		const heading = document.getElementById(decodeURIComponent(link.hash.slice(1)));
+		if (!heading) return;
+		for (const animation of highlights) animation.cancel();
+		const highlight = '#dee8f2';
+		const end = matchMedia('(prefers-reduced-motion: reduce)').matches ? highlight : 'transparent';
+		highlights = [link, heading].map((element) =>
+			element.animate([{ backgroundColor: highlight }, { backgroundColor: end }], 700),
+		);
+	});
+}

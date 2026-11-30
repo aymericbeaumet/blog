@@ -9,7 +9,72 @@ const productivity = 'notes/2022-08-19-developers-please-nurture-your-coding-exp
 const browserify = 'notes/2014-10-12-properly-shim-angularjs-applications-using-browserify.md';
 const talk = 'talks/2018-11-20-automatic-persisted-queries-why-does-it-matter.md';
 
+async function browseTagIndex(browser: Browser, base: string) {
+	for (const editor of [false, true]) {
+		const context = await browser.newContext({
+			javaScriptEnabled: editor,
+			viewport: { width: 1480, height: 940 },
+			reducedMotion: 'reduce',
+		});
+		try {
+			const page = await context.newPage();
+			if (editor) await page.addInitScript(captureWorker);
+			const mode = editor ? 'neovim' : 'apache';
+			const at = (path: string) =>
+				expect(page).toHaveURL(
+					(url) =>
+						url.pathname.replace(/\/$/, '') === path && url.searchParams.get('mode') === mode,
+				);
+			await page.goto(base + '/tags/?mode=' + mode);
+			const select = (name: string, gridSelector: string) =>
+				editor ? page.locator(gridSelector).first() : page.getByRole('link', { name, exact: true });
+			await select('TAGS.md', '.nvim-tree-entry[title="~aymeric/tags/TAGS.md"]').click();
+			await at('/tags/TAGS.md');
+			await select('git', '.nvim-link[title="/tags/git/"]').click();
+			await at('/tags/git');
+			await select(
+				'Faster git clones with sparse checkouts',
+				'.nvim-link[title="../' + note + '"]',
+			).click();
+			await at('/' + note);
+			await page.goBack();
+			await at('/tags/git');
+			if (editor) {
+				const native = nativeAssertions(page);
+				await page.goto(base + '/tags/angularjs/?mode=neovim');
+				const selectedTopic = (slug: string) =>
+					expect
+						.poll(() =>
+							native<[string, string, boolean]>(
+								`local tree = require('nvim-tree.api').tree
+					local win = tree.winid()
+					if not win then return {} end
+					local node = vim.api.nvim_win_call(win, tree.get_node_under_cursor)
+					return {node and node.name or '', vim.b.workspace_page or '', vim.bo.modifiable}`,
+							),
+						)
+						.toEqual([slug + '.md', 'tags/' + slug + '.md', false]);
+				await page.locator('body.editing .nvim-grid').waitFor();
+				await selectedTopic('angularjs');
+				await page.locator('.nvim-tree-entry[title="~aymeric/tags/browserify.md"]').first().click();
+				await at('/tags/browserify');
+				await selectedTopic('browserify');
+				await page.goBack();
+				await at('/tags/angularjs');
+				await selectedTopic('angularjs');
+				await native("vim.cmd('edit ~/tags/git.md')");
+				await at('/tags/git');
+				await selectedTopic('git');
+				assert.equal(await native('return vim.fn.getline(1)'), '# Posts tagged git');
+			}
+		} finally {
+			await context.close();
+		}
+	}
+}
+
 export async function testTags(browser: Browser, base: string) {
+	await browseTagIndex(browser, base);
 	for (const mobile of [false, true]) {
 		const url = (path = '') => base + '/' + path + (mobile ? '?mode=neovim' : '');
 		const context = await browser.newContext({
@@ -290,9 +355,22 @@ export async function testTags(browser: Browser, base: string) {
 			await page.keyboard.press('Escape');
 			await native("vim.cmd('normal! Gzt')");
 			await openTag('#performance');
+			const tagPrompt = await native<number>('return vim.api.nvim_get_current_buf()');
 			await page.keyboard.press('Escape');
 			await page.keyboard.press('Control+k');
-			await expect.poll(() => native('return vim.bo.filetype')).toBe('TelescopePrompt');
+			await expect
+				.poll(() =>
+					native(
+						`
+				local buf=vim.api.nvim_get_current_buf()
+				if buf == ... or vim.bo.filetype ~= 'TelescopePrompt' then return false end
+				local p=require('telescope.actions.state').get_current_picker(buf)
+				return p and p.manager and p:_get_prompt() == ''
+			`,
+						tagPrompt,
+					),
+				)
+				.toBe(true);
 			if (!mobile) {
 				await page.keyboard.type('lab');
 				await expect.poll(async () => (await cellStyles(true)).slice(0, 2)).toEqual(documentStyles);

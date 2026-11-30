@@ -21,15 +21,19 @@ export function landingDestination() {
 	return '/README.md/' + location.search + location.hash;
 }
 
-// Whether this visit opens the editor. A bookmarked private file has no
-// published HTML to read instead, which only the parsed document can tell.
-export function opensEditor(privateFile = false) {
-	const supported =
+export function supportsEditor() {
+	return (
 		window.top === window.self &&
 		typeof globalThis.WebAssembly?.compileStreaming === 'function' &&
 		typeof Worker === 'function' &&
 		typeof DecompressionStream === 'function' &&
-		typeof ResizeObserver === 'function';
+		typeof ResizeObserver === 'function'
+	);
+}
+
+// Whether this visit opens the editor. A bookmarked private file has no
+// published HTML to read instead, which only the parsed document can tell.
+export function opensEditor(privateFile = false) {
 	const connection = (
 		navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }
 	).connection;
@@ -37,7 +41,7 @@ export function opensEditor(privateFile = false) {
 	const mode = new URL(location.href).searchParams.get('mode');
 	const touchFirst = matchMedia('(pointer: coarse) and (hover: none)').matches;
 	return (
-		supported &&
+		supportsEditor() &&
 		mode !== 'apache' &&
 		(mode === 'neovim' || privateFile || (!touchFirst && !limitedData))
 	);
@@ -48,13 +52,12 @@ export function opensEditor(privateFile = false) {
 export function paintChrome() {
 	const color = document.querySelector<HTMLMetaElement>('meta[name=theme-color]');
 	if (!color) return;
-	color.dataset.reader ??= color.content;
 	const terminal =
 		document.documentElement.classList.contains('booting') ||
 		document.body?.classList.contains('editing') ||
 		document.querySelector<HTMLDialogElement>('#boot-screen')?.open ||
 		document.querySelector<HTMLElement>('#shell')?.hidden === false;
-	color.content = terminal ? '#181a1b' : color.dataset.reader;
+	color.content = terminal ? '#0b0c0e' : '#ffffff';
 }
 
 // A page that opens Neovim starts on the terminal's surface, so its reader

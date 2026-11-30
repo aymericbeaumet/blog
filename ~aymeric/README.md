@@ -4,11 +4,12 @@ I’m a French software engineer based in Paris and a co-founder of [Beside]. I 
 
 ## Explore
 
-In Neovim, click a filename to open it. Press Space for shortcuts, or ⌘K (Ctrl+K on Linux and Windows) to find a file by name.
+In Neovim, click a filename to open it, or right-click it for more actions. Press Space for shortcuts, or ⌘K (Ctrl+K on Linux and Windows) to find a file by name.
 
 - [Notes](notes/NOTES.md)
 - [Projects](projects/PROJECTS.md)
 - [Talks](talks/TALKS.md)
+- [Tags](tags/TAGS.md)
 - [Subscribe via RSS](/feed.xml)
 - [Browse the source on GitHub]
 
@@ -22,9 +23,9 @@ My [dotfiles] hold the configuration I use on macOS and Linux. I also built [Gor
 - Follow me on [X](https://x.com/aymericbeaumet)
 
 [Beside]: https://beside.com
-[dotfiles]: https://github.com/aymericbeaumet/dotfiles
-[Gors]: https://github.com/aymericbeaumet/gors
-[Squeeze]: https://github.com/aymericbeaumet/squeeze
+[dotfiles]: projects/dotfiles.md
+[Gors]: projects/gors.md
+[Squeeze]: projects/squeeze.md
 [Browse the source on GitHub]: https://github.com/aymericbeaumet/blog/tree/main/~aymeric
 [GitHub]: https://github.com/aymericbeaumet
 [LinkedIn]: https://www.linkedin.com/in/aymericbeaumet

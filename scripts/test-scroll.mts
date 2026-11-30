@@ -16,7 +16,9 @@ export async function testScroll(browser, base) {
 		const input = page.locator('body.editing .nvim-grid textarea');
 		await input.waitFor();
 		await input.focus();
-		const block = page.locator('.nvim-grid span[style*="background-color: rgb(245, 185, 108)"]');
+		const block = page.locator(
+			'.nvim-grid span[style*="rgb(245, 185, 108)"][style*="color: rgb(24, 26, 27)"]',
+		);
 		assert.equal(await block.count(), 0, 'Opening a document leaves the text unobstructed.');
 		if (browser.browserType().name() === 'chromium') {
 			const divider = page.locator('.nvim-row-divider').first();
@@ -151,6 +153,10 @@ export async function testScroll(browser, base) {
 			assert.equal(await wheel(height / 4, 0, 1, false, x + offset), true);
 		}
 		await expectPanes(1, 2);
+		for (let i = 0; i < 4; i++) await wheel(-height / 4, 0);
+		await expectPanes(1, 1);
+		await wheel(1, 1);
+		await expectPanes(1, 2);
 		assert.equal(await block.count(), 0);
 		await wheel(4, 1);
 		await expectPanes(1, 6);
@@ -189,8 +195,11 @@ export async function testScroll(browser, base) {
 			await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
 			await expectPanes(3, 6);
 			assert.equal(await block.count(), 0);
+			const cursorLine = () => lua<number>("return vim.fn.line('.')");
+			const beforeTap = await cursorLine();
 			await page.touchscreen.tap(finger.x, finger.y);
-			await block.first().waitFor();
+			await expect.poll(cursorLine).not.toBe(beforeTap);
+			await expect(block).toHaveCount(0);
 			console.log('Touch scrolling stayed in the native split under the finger.');
 		}
 		await command('enew');
@@ -200,25 +209,24 @@ export async function testScroll(browser, base) {
 			(selector) => document.querySelector(selector).textContent.includes('WRAP-1 '),
 			firstRow,
 		);
-		const before = await page.locator(firstRow).textContent();
+		const skippedColumns = () => lua<number>('return vim.fn.winsaveview().skipcol');
+		const before = await skippedColumns();
 		await wheel(2, 1, 1, false, bounds.x + bounds.width / 4);
-		await page.waitForFunction(
-			({ selector, before }) => {
-				const row = document.querySelector(selector).textContent;
-				return row !== before && row.includes('WRAP-1 ') && row.includes('WHEEL-006');
-			},
-			{ selector: firstRow, before },
-		);
+		await expect.poll(skippedColumns).toBeGreaterThan(before);
+		await page.waitForFunction((selector) => {
+			const row = document.querySelector(selector).textContent;
+			return row.includes('WRAP-1 ') && row.includes('WHEEL-006');
+		}, firstRow);
 		await page.goto(base + '/?mode=neovim');
 		await input.waitFor();
 		await page.locator('.nvim-grid span').filter({ hasText: 'Aymeric Beaumet' }).first().click();
-		await block.first().waitFor();
-		await page.mouse.wheel(0, 32);
-		await block.first().waitFor({ state: 'hidden' });
+		await expect(block).toHaveCount(0);
+		const cursor = () => lua<number[]>('return vim.api.nvim_win_get_cursor(0)');
+		const previous = await cursor();
 		await page.keyboard.press('j');
-		await block.first().waitFor();
+		await expect.poll(cursor).not.toEqual(previous);
 		await page.mouse.wheel(0, 32);
-		await block.first().waitFor({ state: 'hidden' });
+		await expect(block).toHaveCount(0);
 		console.log('Fractional wheel, wrapped rows, prompt typing and native split targeting passed.');
 	} finally {
 		await context.close();

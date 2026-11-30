@@ -1,5 +1,6 @@
 ---
 title: Behold z, the unsung jewel that rethinks shell navigation
+description: "Use z to jump between frequently visited directories by typing part of a path. See how it learns your shell navigation and works with a nested project tree."
 tags: [macos, shell, zsh]
 date: 2018-02-14
 ---

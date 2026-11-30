@@ -23,6 +23,8 @@ function loadWorkspace(
 ) {
 	const contents = new Map(Object.entries(files));
 	try {
+		const pendingMoves = new Map<string, string>();
+		const savedAt = (path: string) => pendingMoves.get(path) ?? localStorage.getItem(prefix + path);
 		for (const key of Object.keys(localStorage)) {
 			const from = key.startsWith(oldPrefix) ? oldPrefix : key.startsWith(prefix) ? prefix : null;
 			if (!from) continue;
@@ -33,17 +35,16 @@ function loadWorkspace(
 			if (value === null) continue;
 			const canonical = prefix + relative;
 			// Retain both personal copies if a visitor has edited the old and new names.
-			const saved = localStorage.getItem(canonical);
+			const saved = savedAt(relative);
 			if (canonical !== key && saved !== null && saved !== value) {
 				let n = 1;
 				const previous = relative;
+				let occupied: string | null;
 				do {
 					relative = (n === 1 ? 'recovered' : 'recovered-' + n) + '/' + previous;
+					occupied = savedAt(relative);
 					n++;
-				} while (
-					localStorage.getItem(prefix + relative) !== null &&
-					localStorage.getItem(prefix + relative) !== value
-				);
+				} while (occupied !== null && occupied !== value);
 			}
 			contents.set(relative, value);
 			if (prefix + relative !== key) {
@@ -52,6 +53,7 @@ function loadWorkspace(
 					localStorage.setItem(prefix + relative, value);
 					localStorage.removeItem(key);
 				} catch {
+					pendingMoves.set(relative, value);
 					onMessage('Loaded your saved file. Browser storage could not update its location.');
 				}
 			}

@@ -3,6 +3,8 @@ import { preview } from './preview.mts';
 import { once } from 'node:events';
 import { chromium } from 'playwright';
 import { testSourceTree } from './test-source-tree.mts';
+import { testCrawl } from './test-crawl.mts';
+import { testSeoMetadata } from './test-seo-metadata.mts';
 import { testShell } from './test-shell.mts';
 import { testFileSystem } from './test-filesystem.mts';
 import { testFences } from './test-fences.mts';
@@ -19,6 +21,7 @@ import { testTags } from './test-tags.mts';
 import { testScroll } from './test-scroll.mts';
 import { testScrollbar } from './test-scrollbar.mts';
 import { testImages } from './test-images.mts';
+import { testStress } from './test-stress.mts';
 
 const server = preview();
 server.listen(0, '127.0.0.1');
@@ -30,6 +33,8 @@ let browser;
 try {
 	browser = await chromium.launch();
 	await testSourceTree();
+	await testCrawl(browser, base);
+	await testSeoMetadata(browser, base);
 	await testFileSystem();
 	await testPagePolicy(browser, base);
 	const idleEditor = await watchIdleEditor(browser, base);
@@ -152,6 +157,7 @@ try {
 	await testMarkdown(browser, base);
 	await testFences(browser, base);
 	await testTags(browser, base);
+	await testStress(browser, base);
 	console.log(
 		'Static reading, Neovim editing, navigation, local saves, help and asset caching passed.',
 	);

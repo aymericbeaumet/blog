@@ -1,5 +1,6 @@
 ---
 title: "Unfold: interactive map with a medieval vibe"
+description: "Explore a Tolkien-inspired map built from real geographic data. Unfold uses GeoJSON, GeoHash, and a custom index to choose features at each zoom level."
 category: project
 tags: [javascript, geojson, openlayers]
 date: 2022-01-01

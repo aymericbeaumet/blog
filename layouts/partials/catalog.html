@@ -18,16 +18,18 @@
         {{- errorf "Missing workspace attachment %s" $file -}}
       {{- end -}}
     {{- end -}}
-  {{- else if ne .Kind "section" -}}
+  {{- else if eq .Kind "term" -}}
+    {{- $text = printf "# Posts tagged %s\n\n[All tags](TAGS.md)\n\n" .Title -}}
     {{- $pages := .Pages.ByDate.Reverse -}}
-    {{- if eq .Kind "taxonomy" }}{{ $pages = .Pages.ByTitle }}{{ end -}}
     {{- range $pages -}}
       {{- $target := partial "file-path.html" . -}}
       {{- $relative := cond (eq $dir (path.Dir $target)) (path.Base $target) (printf "../%s" $target) -}}
-      {{- $text = printf "%s- [%s](%s)\n" $text .Title $relative -}}
+      {{- $summary := "" -}}
+      {{- with .Description }}{{ $summary = printf " — %s" . }}{{ end -}}
+      {{- $text = printf "%s- [%s](%s)%s\n" $text .Title $relative $summary -}}
     {{- end -}}
   {{- end -}}
-  {{- $record := dict "path" $path "url" (partial "workspace-url.html" .) "title" .Title "section" .Section "date" (cond .Date.IsZero "" (.Date.Format "2006-01-02")) "text" $text "images" $images "attachments" $attachments "generated" (not $authored) "directory" (eq .Kind "section") -}}
+  {{- $record := dict "path" $path "url" (partial "workspace-url.html" .) "title" .Title "section" .Section "date" (cond .Date.IsZero "" (.Date.Format "2006-01-02")) "text" $text "images" $images "attachments" $attachments "generated" (not $authored) "directory" (hasSuffix $path "/") -}}
   {{- if eq $path "README.md" -}}
     {{- $assets := slice -}}
     {{- range resources.Match "assets/*" -}}

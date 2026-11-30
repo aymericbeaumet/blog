@@ -3,6 +3,7 @@ import type { CellMetrics, ImageFrame, ImageRun, NeovimGrid } from './grid.js';
 export interface WorkspaceImage {
 	path: string;
 	url: string;
+	sourceUrl: string;
 	alt: string;
 	width: number;
 	height: number;
@@ -10,6 +11,7 @@ export interface WorkspaceImage {
 interface ImageLayout {
 	asset: WorkspaceImage;
 	caption?: string;
+	link?: string;
 	width: number;
 	height: number;
 }
@@ -130,10 +132,12 @@ export async function attachImages({
 			if (!img) continue;
 			if (previous) old.delete(previous);
 			const alt = layout.caption ?? layout.asset.alt;
-			if (!previous || img.alt !== alt) {
-				img.alt = alt;
-				img.classList.toggle('nvim-link', layout.caption !== undefined);
-				if (layout.caption !== undefined) img.title = '/' + layout.asset.path;
+			if (img.alt !== alt) img.alt = alt;
+			const link =
+				layout.caption === undefined ? '' : layout.link || layout.asset.sourceUrl + '?raw=1';
+			if (img.title !== link) {
+				img.classList.toggle('nvim-link', !!link);
+				if (link) img.title = link;
 				else img.removeAttribute('title');
 			}
 			Object.assign(img.style, {
@@ -161,7 +165,7 @@ export async function attachImages({
 	return {
 		notify(method, params) {
 			if (method !== 'workspace_image_layout') return;
-			const [slot, path, width, height, caption] = params;
+			const [slot, path, width, height, caption, link] = params;
 			if (typeof slot !== 'number') return;
 			const asset = typeof path === 'string' ? assets.get(path) : undefined;
 			if (asset && typeof width === 'number' && typeof height === 'number')
@@ -170,6 +174,7 @@ export async function attachImages({
 					width,
 					height,
 					caption: typeof caption === 'string' ? caption : undefined,
+					link: typeof link === 'string' ? link : undefined,
 				});
 			else layouts.delete(slot);
 			paint(lastFrame);

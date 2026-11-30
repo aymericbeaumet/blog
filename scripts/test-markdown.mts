@@ -43,7 +43,73 @@ export function nativeAssertions(page: Page) {
 		);
 	};
 }
+export async function expectArticleCentered(page: Page) {
+	const rule = page
+		.locator('.nvim-grid span')
+		.filter({ hasText: /^─{20,}$/ })
+		.first();
+	await expect
+		.poll(
+			() =>
+				rule.evaluate((el) => {
+					const box = el.getBoundingClientRect();
+					const divider = document.querySelector('.nvim-divider')?.getBoundingClientRect();
+					const left = divider && divider.height > divider.width ? divider.right : 0;
+					const outline = [...document.querySelectorAll('.nvim-link[title^="#"]')]
+						.map((link) => link.getBoundingClientRect().left)
+						.filter((x) => x >= box.right);
+					const right = Math.min(innerWidth, ...outline);
+					const cell = box.width / el.textContent.length;
+					return Math.abs(box.left - left - (right - box.right)) / cell;
+				}),
+			{ message: 'Both sides of the article have equal space, within one grid cell.' },
+		)
+		.toBeLessThanOrEqual(1.1);
+}
+async function testPaneCenter(browser: Browser, base: string) {
+	const page = await browser.newPage({
+		viewport: { width: 1980, height: 1050 },
+		reducedMotion: 'reduce',
+	});
+	try {
+		await page.goto(base + '/README.md?mode=neovim');
+		await page.locator('body.editing .nvim-grid textarea').waitFor();
+
+		for (const file of [
+			'notes/NOTES.md',
+			'notes/2014-10-12-properly-shim-angularjs-applications-using-browserify.md',
+			'notes/2022-08-19-developers-please-nurture-your-coding-experience.md',
+			'talks/2018-11-20-automatic-persisted-queries-why-does-it-matter.md',
+			'README.md',
+		]) {
+			await page.locator(`.nvim-tree-entry[title="~aymeric/${file}"]`).first().click();
+			await expect(page).toHaveURL((url) => url.pathname === '/' + file);
+			await expectArticleCentered(page);
+			if (file.startsWith('talks/')) {
+				const link = page.locator('.nvim-link[title="#attachments"]').first();
+				const gap = await link.evaluate((outline) => {
+					const rule = [...document.querySelectorAll('.nvim-grid span')].find((span) =>
+						/^─{20,}$/.test(span.textContent),
+					);
+					const box = rule.getBoundingClientRect();
+					const cell = box.width / rule.textContent.length;
+					return (outline.getBoundingClientRect().left - box.right) / cell;
+				});
+				assert.ok(gap >= 5.9 && gap <= 8.1, `The talk outline is ${gap} cells from the prose`);
+			}
+		}
+		// Shrink directly from a wide desktop, then visit the same width
+		// again from a stacked phone layout. Both routes must fit the pane.
+		for (const width of [1024, 390, 1024, 1751, 846, 1987]) {
+			await page.setViewportSize({ width, height: 768 });
+			await expectArticleCentered(page);
+		}
+	} finally {
+		await page.close();
+	}
+}
 export async function testMarkdown(browser: Browser, base: string) {
+	await testPaneCenter(browser, base);
 	const context = await browser.newContext({
 		viewport: { width: 1480, height: 900 },
 		reducedMotion: 'reduce',
@@ -75,11 +141,13 @@ export async function testMarkdown(browser: Browser, base: string) {
 					const rows = grid.querySelectorAll(':scope > [aria-hidden] > div');
 					const status = rows[rows.length - 1];
 					if (!status?.textContent.includes('~aymeric/')) return false;
-					const range = document.createRange();
-					range.selectNodeContents(status);
-					const right = range.getBoundingClientRect().right;
+					const edge = status.lastElementChild?.getBoundingClientRect();
+					if (!edge) return false;
 					return (
-						Math.abs(right - innerWidth) < 1.5 &&
+						Math.abs(edge.right - innerWidth) < 1.5 &&
+						status.contains(
+							document.elementFromPoint(innerWidth - 1, edge.top + edge.height / 2),
+						) &&
 						Math.abs(status.getBoundingClientRect().bottom - innerHeight) < 1.5
 					);
 				},
@@ -96,20 +164,37 @@ export async function testMarkdown(browser: Browser, base: string) {
 			lua<number>(
 				'return vim.api.nvim_win_get_width(0)-vim.fn.getwininfo(vim.api.nvim_get_current_win())[1].textoff',
 			);
-		const centered = async () => {
-			await expect
+
+		await expectArticleCentered(page);
+		const outlineLink = page.locator('.nvim-link[title="#get-in-touch"]').first();
+		await expect(outlineLink).toHaveText('Get in touch');
+		const outlineRow = () =>
+			outlineLink.evaluate((el) => {
+				const box = el.getBoundingClientRect();
+				return Math.round(box.y / box.height);
+			});
+		const initialRow = await outlineRow();
+		await page.setViewportSize({ width: 1620, height: 900 });
+		await expectArticleCentered(page);
+		await expect.poll(outlineRow).toBe(initialRow);
+		await outlineLink.click();
+		await page.waitForURL('**/README.md#get-in-touch');
+		await expect.poll(() => lua("return vim.fn.getline('.')")).toBe('## Get in touch');
+		await page.goBack();
+		await page.waitForURL('**/README.md');
+		await page.setViewportSize({ width: 1480, height: 900 });
+		await viewportFilled();
+		await lua("vim.cmd('normal! ggzt')");
+		const titleAligned = () =>
+			expect
 				.poll(async () => {
-					const [left, right, text] = await lua<number[]>(`
-					local doc=vim.fn.getwininfo(vim.api.nvim_get_current_win())[1]
-					local sidebar=require('nvim-tree.api').tree.winid()
-					local start=sidebar and vim.fn.getwininfo(sidebar)[1].width+2 or 1
-					return {doc.wincol+doc.textoff-start,vim.o.columns-doc.wincol-doc.width+1,doc.width-doc.textoff}
-				`);
-					return text === 80 && Math.abs(left - right) <= 1;
+					const rows = await page.locator('.nvim-grid > [aria-hidden] > div').allTextContents();
+					const column = (text: string) => rows.find((row) => row.includes(text))?.indexOf(text);
+					const title = column('Aymeric Beaumet');
+					return title !== undefined && title === column('I’m a French');
 				})
 				.toBe(true);
-		};
-		await centered();
+		await titleAligned();
 		const treeLink = page
 			.locator('.nvim-grid .nvim-tree-entry[title="~aymeric/projects/gors.md"]')
 			.filter({ hasText: 'gors.md' });
@@ -141,9 +226,12 @@ export async function testMarkdown(browser: Browser, base: string) {
 			"return vim.api.nvim_win_get_width(require('nvim-tree.api').tree.winid())",
 		);
 		await page.mouse.move(startX, dragY);
+		await expect(divider.first()).toHaveCSS('--divider-color', '#afb4bf');
 		await page.mouse.down();
+		await expect(page.locator('.nvim-grid')).toHaveAttribute('data-resizing', 'column');
 		await page.mouse.move(startX + handle.width * 18, dragY, { steps: 70 });
 		await page.mouse.up();
+		await expect(page.locator('.nvim-grid')).not.toHaveAttribute('data-resizing');
 		await page.waitForFunction(
 			({ startX, cell }) => {
 				const box = document.querySelector('.nvim-divider').getBoundingClientRect();
@@ -152,10 +240,40 @@ export async function testMarkdown(browser: Browser, base: string) {
 			{ startX, cell: handle.width },
 			{ timeout: 1000 },
 		);
-		await centered();
+		await expectArticleCentered(page);
+		await titleAligned();
+		const columns = await lua<number>('return vim.o.columns');
+		const dragTo = async (x: number, expectedWidth: number) => {
+			const box = await divider.nth(2).boundingBox();
+			await page.mouse.move(box.x + box.width / 2, dragY);
+			await page.mouse.down();
+			await page.mouse.move(x, dragY);
+			await page.mouse.up();
+			await expect
+				.poll(() =>
+					lua<number>("return vim.api.nvim_win_get_width(require('nvim-tree.api').tree.winid())"),
+				)
+				.toBe(expectedWidth);
+			await titleAligned();
+			await expectArticleCentered(page);
+		};
+		await dragTo(0, Math.ceil((columns - 1) / 5));
+		await expectArticleCentered(page);
+		await dragTo(page.viewportSize().width - 1, Math.floor(((columns - 1) * 2) / 5));
+		await dragTo(startX + handle.width * 18, startWidth + 18);
+		for (const width of [1100, 1480]) {
+			await page.setViewportSize({ width, height: 900 });
+			await viewportFilled();
+			const [tree, available] = await lua<number[]>(`
+				return {vim.api.nvim_win_get_width(require('nvim-tree.api').tree.winid()), vim.o.columns - 1}
+			`);
+			assert.ok(Math.abs(tree - ((startWidth + 18) / (columns - 1)) * available) <= 1);
+			await titleAligned();
+			await expectArticleCentered(page);
+		}
 		await lua("require('blog_workspace').toggle_tree()");
 		await viewportFilled();
-		await centered();
+		await expectArticleCentered(page);
 		assert.equal(await divider.count(), 0);
 		await lua(
 			"require('blog_workspace').toggle_tree(); require('blog_workspace').open('README.md')",
@@ -181,7 +299,19 @@ export async function testMarkdown(browser: Browser, base: string) {
 		assert.doesNotMatch(await statusRow.textContent(), /\b(?:Directory|Dir)\s*$/);
 		await page.locator('.nvim-grid textarea').focus();
 		const pathColumn = (await statusRow.textContent()).indexOf('~aymeric/');
-		assert.ok(pathColumn > 0);
+		const row = await statusRow.textContent();
+		const modeField = row.split('│')[0];
+		const progressField = row.split('│').at(-1);
+		assert.equal(modeField.trim(), 'NORMAL');
+		const edgePadding = modeField.match(/^ +/)[0];
+		assert.equal(progressField, ' ' + progressField.trim().padStart(4) + edgePadding);
+		assert.match(row, new RegExp(home.trimEnd().split('\n').length + ' lines │ markdown'));
+		const checkCenter = (field: string) => {
+			const leftPadding = field.length - field.trimStart().length;
+			const rightPadding = field.length - field.trimEnd().length;
+			assert.ok(Math.abs(leftPadding - rightPadding) <= 1, JSON.stringify(field));
+		};
+		checkCenter(modeField);
 		for (const [key, label] of [
 			['v', 'VISUAL'],
 			['V', 'V-LINE'],
@@ -193,6 +323,7 @@ export async function testMarkdown(browser: Browser, base: string) {
 			await expect
 				.poll(async () => (await statusRow.textContent()).trimStart())
 				.toMatch(new RegExp('^' + label + ' '));
+			checkCenter((await statusRow.textContent()).split('│')[0]);
 			assert.equal((await statusRow.textContent()).indexOf('~aymeric/'), pathColumn);
 			await page.keyboard.press('Escape');
 			await expect
@@ -211,7 +342,7 @@ export async function testMarkdown(browser: Browser, base: string) {
 			await expect.poll(gridText).toContain('Toggle the explorer');
 		};
 		await shortcuts();
-		assert.match(await gridText(), /Open the Apache view/);
+		assert.match(await gridText(), /Open compatibility view/);
 		assert.match(await gridText(), /Go back/);
 		await page.keyboard.press('Escape');
 		await expect.poll(gridText).not.toContain('Toggle the explorer');
@@ -248,14 +379,19 @@ export async function testMarkdown(browser: Browser, base: string) {
 			'underline',
 		);
 		for (const [path, summary] of [
-			['projects/die2nite-enhancer.md', '2013–2014  project  1 min read  #javascript  #browser'],
+			['projects/die2nite-enhancer.md', 'Active between 2013 and 2014  #javascript  #browser'],
 			[
 				'talks/2018-09-27-resilience-why-how-what.md',
-				'2018-09-27  talk  1 min read  27 min watch  #resilience  #nodejs  #french',
+				'September 27, 2018  27 min watch  #resilience  #nodejs  #french',
 			],
 		]) {
 			await lua("require('blog_workspace').open(...)", path);
 			await expect.poll(gridText).toContain(summary);
+			await expect(statusRow).toContainText(
+				path.startsWith('talks/')
+					? /\d+ words │ 1 min read │ 27 min watch/
+					: /\d+ words │ 1 min read/,
+			);
 		}
 		const slug = 'faster-git-clones-with-sparse-checkouts';
 		const note = 'notes/2022-07-23-' + slug + '.md';
@@ -265,17 +401,24 @@ export async function testMarkdown(browser: Browser, base: string) {
 		}, note);
 		await lua("require('blog_workspace').open(...)", note);
 		await page.waitForURL(base + noteUrl);
-		await expect(statusRow).toContainText(/markdown\s*│\s*0%\s*$/);
+		const statusBeforeProgress = async () => {
+			const row = await statusRow.textContent();
+			return row.slice(0, row.lastIndexOf('│') + 1);
+		};
+		await expect(statusRow).toContainText(/\d+ words │ 4 min read │ \d+ lines │ markdown │ +0%  $/);
+		const topStatus = await statusBeforeProgress();
 		const documentWindow = await lua<number>(
 			"vim.cmd('normal! 50%zz'); return vim.api.nvim_get_current_win()",
 		);
-		await expect(statusRow).toContainText(/markdown\s*│\s*[1-9]\d?%\s*$/);
+		await expect(statusRow).toContainText(/markdown │ +[1-9]\d?%  $/);
+		assert.equal(await statusBeforeProgress(), topStatus);
 		const reading = await lua<string>('return BlogDocumentInfo()');
 		await lua("require('nvim-tree.api').tree.focus()");
 		await expect(statusRow).toContainText(reading);
 		assert.equal(await lua('return BlogDocumentInfo()'), reading);
 		await lua("vim.api.nvim_set_current_win(...); vim.cmd('normal! G')", documentWindow);
-		await expect(statusRow).toContainText(/markdown\s*│\s*100%\s*$/);
+		await expect(statusRow).toContainText(/markdown │ 100%  $/);
+		assert.equal(await statusBeforeProgress(), topStatus);
 		await lua("vim.cmd('normal! ggzt')");
 		await expect
 			.poll(() => lua<number>('return (vim.b.mkd_included_filetypes or {}).sh or 0'), {
@@ -285,17 +428,57 @@ export async function testMarkdown(browser: Browser, base: string) {
 		const rows = page.locator('.nvim-grid > [aria-hidden] > div');
 		const articleTitle = 'Faster git clones with sparse checkouts';
 		assert.deepEqual(await lua('return {vim.wo.foldenable, vim.wo.foldcolumn}'), [false, '0']);
-		await expect(rows.filter({ hasText: '#performance' })).toContainText(
-			'2022-07-23  note  4 min read',
-		);
+		await expect(rows.filter({ hasText: '#performance' })).toContainText('July 23, 2022  #git');
 		await expect.poll(gridText).toContain(articleTitle);
+		const descenderSpace = await page
+			.locator('.nvim-article-title')
+			.first()
+			.evaluate((title) => {
+				const baseline = document.createElement('span');
+				baseline.style.cssText = 'display:inline-block;width:0;height:0;vertical-align:baseline';
+				title.append(baseline);
+				const style = getComputedStyle(title);
+				const ctx = document.createElement('canvas').getContext('2d');
+				ctx.font = style.fontWeight + ' ' + style.fontSize + ' ' + style.fontFamily;
+				const descent = ctx.measureText(title.textContent.trim()).actualBoundingBoxDescent;
+				const space = title.getBoundingClientRect().bottom - baseline.getBoundingClientRect().top;
+				baseline.remove();
+				return space - descent;
+			});
+		assert.ok(descenderSpace >= 0, 'The title’s descenders fit above the next grid row.');
 		await expect.poll(gridText).not.toContain('tags: [git, performance]');
 		await lua("vim.cmd('normal! gg')");
+		// A wide right margin accommodates a six-cell gap before the outline.
+		await lua("require('blog_workspace').resize_tree('column', 0)");
+		const articleSection = page.locator('.nvim-link[title="#shallow-clones"]').first();
+		await expect(articleSection).toBeVisible();
+		const position = await articleSection.boundingBox();
+		const endColumn = await lua<number>(`
+			local win=vim.api.nvim_get_current_win()
+			local info=vim.fn.getwininfo(win)[1]
+			return info.wincol - 1 + info.width
+		`);
+		const cellWidth = await page
+			.locator('.nvim-grid > span')
+			.evaluate((probe) => probe.getBoundingClientRect().width / probe.textContent.length);
+		assert.ok(position.x / cellWidth - endColumn >= 5.9);
 		await page.keyboard.press('i');
 		await expect.poll(gridText).toContain('tags: [git, performance]');
+		const checkOutline = () =>
+			expect
+				.poll(async () => {
+					const box = await articleSection.boundingBox();
+					return box
+						? Math.max(Math.abs(box.x - position.x), Math.abs(box.y - position.y))
+						: Infinity;
+				})
+				.toBeLessThan(1);
+		await checkOutline();
 		await page.keyboard.press('Escape');
+		await checkOutline();
 		await expect.poll(gridText).not.toContain('tags: [git, performance]');
 
+		// At the default width this viewport has a padding window on each side.
 		const marginCenters = await lua<number[]>(`
 			local doc=vim.fn.getwininfo(vim.api.nvim_get_current_win())[1]
 			local tree=vim.fn.getwininfo(require('nvim-tree.api').tree.winid())[1]
@@ -308,6 +491,7 @@ export async function testMarkdown(browser: Browser, base: string) {
 		for (const [index, x] of clickPositions.entries()) {
 			await page.mouse.click(x * page.viewportSize()!.width, 180, { button: 'right' });
 			await expect.poll(gridText).toContain('Toggle the Explorer');
+			await expect(articleSection).toHaveCount(0);
 			await page.keyboard.press('Escape');
 			await expect.poll(() => lua('return vim.bo.filetype')).toBe('markdown');
 			await page.keyboard.type(
@@ -351,6 +535,8 @@ export async function testMarkdown(browser: Browser, base: string) {
 		await page.setViewportSize({ width: 390, height: 844 });
 		await viewportFilled();
 		assert.ok((await width()) < 80);
+		await expect(page.locator('.nvim-link[title="#shallow-clones"]')).toHaveCount(0);
+		await expect(statusRow).toContainText(/\d+w │ 4m read │ +\d+% $/);
 		const staleHeader = page.evaluate(() => {
 			const grid = document.querySelector('.nvim-grid');
 			return new Promise<boolean>((resolve) => {
@@ -394,6 +580,7 @@ export async function testMarkdown(browser: Browser, base: string) {
 		await page.setViewportSize({ width: 390, height: 844 });
 		await viewportFilled();
 		await lua("require('blog_workspace').open('link-check.md')");
+		await expect(statusRow).not.toContainText(/\b(?:line|lines)\b/);
 		await expect(statusRow).toContainText(/markdown\s*│\s*100%\s*$/);
 		const nativeSpan = page.locator('.nvim-grid > [aria-hidden=true] span');
 		const link = page
@@ -436,7 +623,7 @@ export async function testMarkdown(browser: Browser, base: string) {
 		await page.waitForURL(base + '/README.md');
 		await page.setViewportSize({ width: 1897, height: 961 });
 		await viewportFilled();
-		await centered();
+		await expectArticleCentered(page);
 		await shortcuts();
 		await page.keyboard.press('b');
 		await page.waitForURL('**/*#file=link-check.md');

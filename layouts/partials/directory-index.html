@@ -1,17 +1,6 @@
 {{- $root := .IsHome -}}
 {{- $rows := slice -}}
 {{- $previews := slice -}}
-{{- if $root -}}
-  {{- range os.ReadDir "~aymeric" -}}
-    {{- $name := .Name -}}
-    {{- if .IsDir -}}
-      {{- $modified := .ModTime -}}
-      {{- with site.GetPage $name -}}
-        {{- $rows = $rows | append (dict "name" (printf "%s/" $name) "url" .RelPermalink "date" $modified "icon" "folder") -}}
-      {{- end -}}
-    {{- end -}}
-  {{- end -}}
-{{- end -}}
 {{- if eq .Section "assets" -}}
   {{- range sort (resources.Match "assets/*") "Name" -}}
     {{- $asset := partialCached "workspace-asset.html" . .Name -}}
@@ -28,7 +17,10 @@
 {{- else -}}
   {{- $pages := .Pages.ByDate.Reverse -}}
   {{- if $root -}}{{- $pages = .RegularPages.ByDate.Reverse -}}{{- end -}}
-  {{- if eq .Kind "taxonomy" -}}{{- $pages = .Pages.ByLinkTitle -}}{{- end -}}
+  {{- if eq .Kind "taxonomy" -}}
+    {{- $pages = .Pages.ByLinkTitle -}}
+    {{- with site.GetPage "/tags/tags" }}{{ $pages = $pages | append . }}{{ end -}}
+  {{- end -}}
   {{- /* The file that introduces a folder leads its listing. */ -}}
   {{- $leading := slice -}}
   {{- $following := slice -}}
@@ -42,6 +34,18 @@
     {{- else -}}
       {{- $name := path.Base (strings.TrimSuffix "/" .RelPermalink) -}}
       {{- $rows = $rows | append (dict "name" (printf "%s/" $name) "url" .RelPermalink "date" .Lastmod "icon" "folder") -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+{{- if $root -}}
+  {{- /* ReadDir lists the directories alphabetically, after README.md. */ -}}
+  {{- range os.ReadDir "~aymeric" -}}
+    {{- $name := .Name -}}
+    {{- if .IsDir -}}
+      {{- $modified := .ModTime -}}
+      {{- with site.GetPage $name -}}
+        {{- $rows = $rows | append (dict "name" (printf "%s/" $name) "url" .RelPermalink "date" $modified "icon" "folder") -}}
+      {{- end -}}
     {{- end -}}
   {{- end -}}
 {{- end -}}
@@ -71,7 +75,7 @@
 </section>
 {{- range $previews }}
   <figure id="file={{ .path }}" class="asset-preview">
-    <figcaption><a href="{{ partial "directory-url.html" $ }}" rel="up">~aymeric/assets/</a>{{ path.Base .path }}</figcaption>
+    <figcaption class="workspace-path">{{ partial "reader-breadcrumbs.html" $ }}{{ path.Base .path }}</figcaption>
     <p><img src="{{ .previewUrl }}" width="{{ .width }}" height="{{ .height }}" alt="{{ path.Base .path }}" loading="lazy"></p>
     <a href="{{ .url }}?raw=1" target="_blank" rel="noopener noreferrer">Open original file</a>
   </figure>
