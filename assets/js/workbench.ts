@@ -262,6 +262,13 @@ function workspaceUrl(url: URL) {
 function openLink(value: string, newTab = false) {
 	const url = resolveLink(value);
 	if (!url) return;
+	if (!newTab && value === '#top') {
+		const clean = new URL(location.href);
+		clean.hash = '';
+		if (clean.href !== location.href) history.pushState(null, '', clean);
+		engine?.jumpToHeading('top').catch(report);
+		return;
+	}
 	const inside = workspaceUrl(url);
 	if (inside && !newTab) follow(inside);
 	else openTab(inside ?? url);

@@ -34,6 +34,28 @@ export async function testShell(browser: Browser, base: string) {
 		await editor.press('Control+z');
 		await input.waitFor({ timeout: 3000 });
 		assert.equal(await input.evaluate((el) => el === document.activeElement), true);
+		const shellTheme = await page.evaluate(() => {
+			const shell = getComputedStyle(document.querySelector('#shell')!);
+			const host = getComputedStyle(document.querySelector('#nvim-host')!);
+			const prompt = getComputedStyle(document.querySelector('#shell-prompt')!);
+			const field = getComputedStyle(document.querySelector('#shell-input')!);
+			return {
+				shellBg: shell.backgroundColor,
+				hostBg: host.backgroundColor,
+				shellFg: shell.color,
+				hostFg: host.color,
+				prompt: prompt.color,
+				caret: field.caretColor,
+			};
+		});
+		assert.equal(shellTheme.shellBg, shellTheme.hostBg, 'Shell background matches Neovim');
+		assert.equal(shellTheme.shellFg, shellTheme.hostFg, 'Shell foreground matches Neovim');
+		assert.equal(
+			shellTheme.prompt,
+			'rgb(154, 208, 203)',
+			'Shell prompt uses Neovim Identifier accent',
+		);
+		assert.equal(shellTheme.caret, 'rgb(245, 185, 108)', 'Shell caret matches Neovim cursor');
 		async function recall(expected: string) {
 			await input.fill('unfinished input');
 			await input.press('ArrowUp');

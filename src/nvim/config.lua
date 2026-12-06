@@ -181,7 +181,12 @@ end
 
 function M.jump_to_heading(fragment)
   focus_document()
-  return require('blog.markdown').jump_to_heading(fragment)
+  local target = require('blog.markdown').jump_to_heading(fragment)
+  if target then
+    local win = content_win()
+    if win then M.update_outline_active(win) end
+  end
+  return target
 end
 
 -- A link opens in place, or in another browser tab when the visitor asks for
@@ -250,7 +255,7 @@ local function configure_markdown(buf, preview)
   vim.keymap.set('n', '<CR>', function()
     local cursor = api.nvim_win_get_cursor(0)
     local tag = require('blog.markdown').tag_at(cursor[1], cursor[2])
-    if tag then M.find_tag(tag)
+    if tag then M.open_tag_name(tag)
     elseif not M.follow_link(require('blog.markdown').link_at(cursor[1], cursor[2] + 1)) then vim.cmd('normal! +') end
   end, {buffer = buf, silent = true, desc = 'Follow Markdown link'})
 end
@@ -417,26 +422,52 @@ local function configure_appearance()
   vim.o.fillchars = 'eob: ,vert: ,horizup: ,horizdown: ,vertleft: ,vertright:▏,verthoriz: '
   local colors = {
     Normal = {fg='#d3d5da', bg='#0b0c0e'}, LineNr = {fg='#82868d'}, CursorLineNr = {fg='#f5b96c'},
-    BlogHomePath = {fg='#d0d2d7',bg='#23252a'}, BlogScrollbar = {bg='#6b6e76'},
-    BlogCurrentRow = {bg='#292c32'}, BlogCurrentFile = {fg='#f5f5f7',bold=true},
+    NormalFloat = {fg='#d3d5da', bg='#13151a'}, FloatBorder = {fg='#434752', bg='#13151a'},
+    FloatTitle = {fg='#f2f2f4', bg='#13151a', bold=true},
+    Pmenu = {fg='#d3d5da', bg='#13151a'}, PmenuSel = {fg='#f2f2f4', bg='#30333a', bold=true},
+    MiniClueBorder = {link='FloatBorder'}, MiniClueTitle = {link='FloatTitle'},
+    MiniClueDescGroup = {fg='#9ad0cb', bg='#13151a'}, MiniClueDescSingle = {fg='#d3d5da', bg='#13151a'},
+    MiniClueNextKey = {fg='#f5b96c', bg='#13151a', bold=true},
+    MiniClueNextKeyWithPostkeys = {fg='#e5a784', bg='#13151a', bold=true},
+    MiniClueSeparator = {fg='#5c606b', bg='#13151a'},
+    BlogHomePath = {fg='#a6aab4', bg='#23252a'},
+    BlogStatusMode = {fg='#f2f2f4', bg='#23252a', bold=true},
+    BlogStatusModeInsert = {fg='#accda1', bg='#23252a', bold=true},
+    BlogStatusModeVisual = {fg='#f5b96c', bg='#23252a', bold=true},
+    BlogStatusSep = {fg='#505460', bg='#23252a'},
+    BlogStatusInfo = {fg='#aeb2bc', bg='#23252a'},
+    BlogScrollbar = {bg='#5b5f6a'},
+    BlogCurrentRow = {bg='#292c32'}, BlogCurrentFile = {fg='#f5f5f7', bold=true},
     BlogMargin = {fg='#0b0c0e', bg='#0b0c0e'}, BlogArticleRule = {fg='#2b2d31'},
-    WinSeparator = {fg='#33353a'}, StatusLine = {fg='#dbdde1', bg='#23252a', bold=true},
-    Visual = {bg='#373f50'}, Search = {bg='#f5b96c',fg='#0b0c0e'},
-    Comment = {fg='#a3a6ad'}, Title = {fg='#f2f2f4',bold=true}, Statement = {fg='#e5a784'},
+    BlogOutline = {fg='#8a8e97'}, BlogOutlineTop = {fg='#7f848e'},
+    BlogOutlineActive = {fg='#eef0f4', bold=true},
+    WinSeparator = {fg='#33353a'}, StatusLine = {fg='#eef0f4', bg='#23252a', bold=true},
+    Visual = {bg='#373f50'}, Search = {bg='#f5b96c', fg='#0b0c0e'},
+    Comment = {fg='#a3a6ad'}, Title = {fg='#f2f2f4', bold=true}, Statement = {fg='#e5a784'},
     String = {fg='#accda1'}, Identifier = {fg='#9ad0cb'}, Special = {fg='#ceb2cf'},
     htmlH1 = {fg='#f2f2f4', bold=true}, htmlH2 = {fg='#f0f0f2', bold=true},
     htmlH3 = {fg='#ccd0d7', bold=true}, htmlLink = {fg='#edf0f5', underline=true},
     BlogArticleTitle = {fg='#f4f4f5'}, BlogReference = {link='htmlLink'},
     mkdListItem = {fg='#9297a2'}, mkdCode = {fg='#cbb4db'},
     NvimTreeNormal = {fg='#acafb8', bg='#101114'}, NvimTreeNormalNC = {link='NvimTreeNormal'},
-    NvimTreeFolderName = {fg='#bfc2c9'}, NvimTreeOpenedFolderName = {fg='#d4d6db',bold=true},
-    NvimTreeRootFolder = {fg='#e7e8eb',bold=true}, NvimTreeFolderArrowClosed = {fg='#8a8e97'},
+    NvimTreeFolderName = {fg='#bfc2c9'}, NvimTreeOpenedFolderName = {fg='#d4d6db', bold=true},
+    NvimTreeRootFolder = {fg='#e7e8eb', bold=true}, NvimTreeFolderArrowClosed = {fg='#8a8e97'},
     NvimTreeFolderArrowOpen = {fg='#8a8e97'}, NvimTreeIndentMarker = {fg='#393c43'},
     NvimTreeExecFile = {fg='#b5b8be'}, NvimTreeImageFile = {fg='#aeb2bc'},
-    NvimTreeSpecialFile = {fg='#dbdce0',bold=true}, NvimTreeCursorLine = {bg='#303339'},
-    TelescopeBorder = {fg='#7a7d86'}, TelescopeTitle = {fg='#f2f2f4',bold=true},
-    TelescopeSelection = {bg='#30333a'}, TelescopeMatching = {fg='#ffd1ff',bg='#553353',bold=true},
+    NvimTreeSpecialFile = {fg='#dbdce0', bold=true}, NvimTreeCursorLine = {bg='#303339'},
+    TelescopeNormal = {fg='#d3d5da', bg='#101114'},
+    TelescopeBorder = {fg='#4c505c', bg='#101114'}, TelescopeTitle = {fg='#f2f2f4', bg='#101114', bold=true},
+    TelescopePreviewNormal = {fg='#d3d5da', bg='#0b0c0e'},
+    TelescopePreviewBorder = {fg='#4c505c', bg='#0b0c0e'},
+    TelescopePreviewTitle = {fg='#f2f2f4', bg='#0b0c0e', bold=true},
+    TelescopePromptNormal = {fg='#f2f2f4', bg='#15171c'},
+    TelescopePromptBorder = {fg='#5a5f6d', bg='#15171c'},
+    TelescopePromptTitle = {fg='#f5b96c', bg='#15171c', bold=true},
+    TelescopePromptPrefix = {fg='#9ad0cb', bg='#15171c', bold=true},
+    TelescopeSelection = {bg='#30333a'}, TelescopeSelectionCaret = {fg='#f5b96c', bg='#30333a', bold=true},
+    TelescopeMatching = {fg='#ffd1ff', bg='#553353', bold=true},
     BlogPickerEntry = {fg='#d3d5da'},
+    BlogPickerPreview = {bg='#0b0c0e'},
   }
   for group, attrs in pairs(colors) do api.nvim_set_hl(0, group, attrs) end
   -- A Java fence must not re-source Markdown inside Javadoc and replace the
@@ -517,7 +548,7 @@ local function toggle_folders()
   end)
 end
 
-local tree_fraction, preferred_tree_height = 0.2, nil
+local tree_fraction, preferred_tree_height, tree_resized = 0.2, nil, false
 local function minimum_tree_width()
   return math.ceil((vim.o.columns - 1) / 5)
 end
@@ -527,9 +558,16 @@ local function tree_width()
   return math.max(minimum_tree_width(), math.min(width, math.floor(available * 2 / 5)))
 end
 
+local outline_ns = api.nvim_create_namespace('blog-outline')
+local outline_active_ns = api.nvim_create_namespace('blog-outline-active')
+local outline_buf, outline_sections, outline_top, outline_indent, outline_width, outline_rows, outline_active
+
 local function close_margin(side)
   local win = margins[side]
   margins[side] = nil
+  if side == 'right' then
+    outline_buf, outline_sections, outline_width, outline_rows, outline_active = nil, nil, nil, nil, -1
+  end
   if win and api.nvim_win_is_valid(win) then api.nvim_win_close(win, true) end
 end
 
@@ -538,8 +576,6 @@ local function close_margins()
   close_margin('right')
 end
 
-local outline_ns = api.nvim_create_namespace('blog-outline')
-local outline_buf, outline_sections, outline_top, outline_indent
 local function section_labels(sections)
   local top = math.huge
   for _, section in ipairs(sections) do top = math.min(top, section.level) end
@@ -550,30 +586,111 @@ local function section_labels(sections)
   return labels
 end
 
--- Keep the outline inside the existing margin. Native URL marks give wrapped
--- labels the same click, new-tab and hover behavior as article links.
+local function wrap_outline_label(label, max_width)
+  local lead, text = label:match('^(%s*)(.*)$')
+  local inner = math.max(4, max_width - #lead)
+  local wrapped, current = {}, ''
+  for word in text:gmatch('%S+') do
+    if current == '' then
+      current = word
+    elseif vim.fn.strdisplaywidth(current) + 1 + vim.fn.strdisplaywidth(word) <= inner then
+      current = current .. ' ' .. word
+    else
+      wrapped[#wrapped + 1] = lead .. current
+      current = word
+    end
+  end
+  if current ~= '' then wrapped[#wrapped + 1] = lead .. current end
+  return #wrapped > 0 and wrapped or {label}
+end
+
+function M.update_outline_active(win, offset, fraction)
+  local pad = margins.right
+  if not pad or not api.nvim_win_is_valid(pad) or picker_buffer or not outline_sections or #outline_sections == 0 then return end
+  if not outline_buf or not api.nvim_buf_is_valid(outline_buf) or api.nvim_win_get_buf(pad) ~= outline_buf then return end
+  win = win or content_win()
+  if not win or not api.nvim_win_is_valid(win) or win ~= content_win() then return end
+  local buf = api.nvim_win_get_buf(win)
+  local view = api.nvim_win_call(win, vim.fn.winsaveview)
+  local first = require('blog.markdown').first_row(buf) or 1
+  local at_top = (offset ~= nil and offset <= 0) or (offset == nil and view.skipcol == 0 and view.topline <= first)
+  local idx = 0
+  if not at_top then
+    if fraction ~= nil and fraction >= 1 then
+      idx = #outline_sections
+    else
+      local info = vim.fn.getwininfo(win)[1]
+      local cutoff = view.topline + math.min(5, math.max(1, math.floor(info.height / 5)))
+      for i, section in ipairs(outline_sections) do
+        if section.row and section.row <= cutoff then idx = i end
+      end
+      local cursor_row = api.nvim_win_get_cursor(win)[1]
+      for i, section in ipairs(outline_sections) do
+        if section.row == cursor_row and i > idx then idx = i end
+      end
+    end
+  end
+  if idx == outline_active then return end
+  outline_active = idx
+  api.nvim_buf_clear_namespace(outline_buf, outline_active_ns, 0, -1)
+  local span = outline_rows and outline_rows[idx]
+  if span then
+    for row = span[1], span[2] do
+      local line = api.nvim_buf_get_lines(outline_buf, row, row + 1, false)[1]
+      if line and #line > outline_indent then
+        local lead = #(line:match('^%s*', outline_indent + 1) or '')
+        api.nvim_buf_set_extmark(outline_buf, outline_active_ns, row, outline_indent + lead, {
+          end_col=#line, hl_group='BlogOutlineActive', priority=200,
+        })
+      end
+    end
+  end
+end
+
+-- Keep the outline inside the existing margin, two cells clear of the right
+-- edge so wrapped links never sit under the scrollbar's resize target.
 local function render_outline(win, sections, top, indent)
   local buf = api.nvim_win_get_buf(win)
-  if outline_buf == buf and outline_sections == sections and outline_top == top and outline_indent == indent then return end
-  outline_buf, outline_sections, outline_top, outline_indent = buf, sections, top, indent
+  local width = api.nvim_win_get_width(win)
+  if outline_buf == buf and outline_sections == sections and outline_top == top
+    and outline_indent == indent and outline_width == width then return end
+  outline_buf, outline_sections, outline_top, outline_indent, outline_width, outline_rows, outline_active =
+    buf, sections, top, indent, width, {}, -1
   vim.bo[buf].modifiable = true
   api.nvim_buf_clear_namespace(buf, outline_ns, 0, -1)
-  local lines = {}
+  api.nvim_buf_clear_namespace(buf, outline_active_ns, 0, -1)
+  local lines, marks = {}, {}
   if sections then
     for _ = 1, top do lines[#lines+1] = '' end
     local padding = string.rep(' ', indent)
-    for _, label in ipairs(section_labels(sections)) do lines[#lines+1] = padding .. label end
+    local max_width = math.max(8, width - indent - 2)
+    lines[#lines+1] = padding .. '↑ Top'
+    outline_rows[0] = {top, top}
+    marks[#marks+1] = {row=top, start_col=indent, end_col=#lines[#lines], hl='BlogOutlineTop', url='#top'}
+    for i, label in ipairs(section_labels(sections)) do
+      local first_row = #lines
+      for _, part in ipairs(wrap_outline_label(label, max_width)) do
+        lines[#lines+1] = padding .. part
+        local lead = #(part:match('^%s*') or '')
+        marks[#marks+1] = {
+          row=#lines - 1, start_col=indent + lead, end_col=#lines[#lines],
+          hl='BlogOutline', url='#' .. sections[i].id,
+        }
+      end
+      outline_rows[i] = {first_row, #lines - 1}
+    end
   end
   api.nvim_buf_set_lines(buf, 0, -1, false, lines)
-  for i, section in ipairs(sections or {}) do
-    api.nvim_buf_set_extmark(buf, outline_ns, top+i-1, indent, {
-      end_col=#lines[top+i], hl_group='Comment', url='#' .. section.id,
+  for _, mark in ipairs(marks) do
+    api.nvim_buf_set_extmark(buf, outline_ns, mark.row, mark.start_col, {
+      end_col=mark.end_col, hl_group=mark.hl, url=mark.url, priority=100,
     })
   end
   vim.bo[buf].modifiable = false
   vim.wo[win].wrap, vim.wo[win].linebreak, vim.wo[win].breakindent = true, true, true
   vim.wo[win].breakindentopt = 'min:1'
   api.nvim_win_set_cursor(win, {1, 0})
+  if sections then M.update_outline_active(content_win()) end
 end
 
 local function fit_reading_window()
@@ -598,22 +715,45 @@ local function fit_reading_window()
   local text_width = math.max(1, math.min(80, pane - 2 * gutter))
   local extra = pane - gutter - text_width
   if extra <= 0 then close_margins(); return end
-  -- Show the outline once it has 20 columns and the prose has six on either side.
-  local sections
   local buf = api.nvim_win_get_buf(win)
-  local spare = pane - text_width
-  if desktop and spare >= 6 + 6 + 20 and published[M.homepath(api.nvim_buf_get_name(buf))] then
-    sections = require('blog.markdown').sections(buf)
+  local can_outline = desktop and published[M.homepath(api.nvim_buf_get_name(buf))]
+  local left, outline_gap, sections
+  if desktop and (not tree_resized or not sidebar) then
+    -- By default, center the rendered Markdown column on the full page,
+    -- independent of the explorer and the right outline. Round up so the
+    -- grid's right-edge pixel remainder balances odd column counts.
+    local ideal_start = math.ceil((vim.o.columns - text_width) / 2)
+    local desired_left = ideal_start - tree_space - gutter
+    if desired_left == 1 then
+      -- A padding split needs two cells, including its separator. Shorten the
+      -- reading column by two to keep its center when only one cell is available.
+      left, extra = 2, extra + 2
+    else
+      left = math.max(0, math.min(extra, desired_left))
+    end
+    local right_space = extra - left
+    if can_outline and right_space >= 6 + 20 then
+      sections = require('blog.markdown').sections(buf)
+      outline_gap = math.max(6, math.min(8, math.floor((right_space - 36) / 2)))
+    end
+  else
+    -- On phones, or after the visitor resizes the explorer, lay out inside the
+    -- remaining pane rather than forcing full-page centering.
+    local spare = pane - text_width
+    if can_outline and spare >= 6 + 6 + 20 then
+      sections = require('blog.markdown').sections(buf)
+    end
+    local gap = math.ceil(spare / 2)
+    if sections and #sections > 0 then
+      -- Give section labels 36 columns before widening the gaps around the text.
+      gap = math.max(6, math.min(8, math.floor((spare - 36) / 2)))
+    end
+    left = math.max(0, gap - gutter)
+    -- A padding split needs two cells, including its separator. Shorten the
+    -- reading column by two to keep its center when only one cell is available.
+    if left == 1 then left, extra = 2, extra + 2 end
+    outline_gap = gap
   end
-  local gap = math.ceil(spare / 2)
-  if sections and #sections > 0 then
-    -- Give section labels 36 columns before widening the gaps around the text.
-    gap = math.max(6, math.min(8, math.floor((spare - 36) / 2)))
-  end
-  local left = math.max(0, gap - gutter)
-  -- A padding split needs two cells, including its separator. Shorten the
-  -- reading column by two to keep its center when only one cell is available.
-  if left == 1 then left, extra = 2, extra + 2 end
   -- Each padding window takes at least one cell plus its invisible separator.
   for _, side in ipairs({'left', 'right'}) do
     local space = side == 'left' and left or extra - left
@@ -622,18 +762,19 @@ local function fit_reading_window()
       local width = math.max(1, space - 1)
       local pad = margins[side]
       if not pad or not api.nvim_win_is_valid(pad) then
-        local buf = api.nvim_create_buf(false, true)
-        vim.bo[buf].bufhidden = 'wipe'
-        vim.bo[buf].modifiable = false
+        local pad_buf = api.nvim_create_buf(false, true)
+        vim.bo[pad_buf].bufhidden = 'wipe'
+        vim.bo[pad_buf].modifiable = false
         -- A full-height margin anchors the outline when Insert hides the header.
-        pad = api.nvim_open_win(buf, false, {win=desktop and side == 'right' and -1 or win, split=side, width=width,
+        pad = api.nvim_open_win(pad_buf, false, {win=desktop and side == 'right' and -1 or win, split=side, width=width,
           focusable=false, mouse=false, style='minimal'})
         vim.wo[pad].winfixwidth = true
         margins[side] = pad
       elseif api.nvim_win_get_width(pad) ~= width then api.nvim_win_set_width(pad, width) end
       if side == 'right' then
-        local top = sections and require('blog.markdown').outline_top(win, api.nvim_win_get_height(pad)) or 0
-        render_outline(pad, not picker_buffer and sections or nil, top, math.max(0, gap - 1))
+        local shown = not picker_buffer and sections and #sections > 0 and sections or nil
+        local top = shown and require('blog.markdown').outline_top(win, api.nvim_win_get_height(pad)) or 0
+        render_outline(pad, shown, top, math.max(0, (outline_gap or 6) - 1))
       end
     end
   end
@@ -663,6 +804,7 @@ function M.resize_tree(axis, size)
     tree_fraction = math.max(0.2, math.min(size / (vim.o.columns - 1), 0.4))
     local width = tree_width()
     if api.nvim_win_get_width(win) == width then return end
+    tree_resized = true
     require('blog.markdown').compose(function()
       api.nvim_win_set_width(win, width)
       fit_document()
@@ -744,15 +886,24 @@ local function configure_tree()
   -- Let the native renderer project clickable ranges through clipping and floats.
   local ns = api.nvim_create_namespace('blog-explorer-actions')
   api.nvim_set_decoration_provider(ns, {
-    on_win=function(_, _, buf)
+    on_win=function(_, win, buf)
       local ft = vim.bo[buf].filetype
-      return ft == 'NvimTree' or ft == 'TelescopeResults'
+      if ft == 'NvimTree' or ft == 'TelescopeResults' then return true end
+      local picker = picker_buffer and require('telescope.actions.state').get_current_picker(picker_buffer)
+      return picker and win == picker.preview_win or false
     end,
-    on_line=function(_, _, buf, row)
+    on_line=function(_, win, buf, row)
       local text = api.nvim_buf_get_lines(buf, row, row+1, false)[1] or ''
+      local ft = vim.bo[buf].filetype
+      if ft ~= 'NvimTree' and ft ~= 'TelescopeResults' then
+        api.nvim_buf_set_extmark(buf, ns, row, 0, {
+          end_row=row+1, end_col=0, hl_group='BlogPickerPreview', hl_eol=true, priority=0, ephemeral=true,
+        })
+        return
+      end
       if not text:find('%S') then return end
       local mark = {end_col=#text, ephemeral=true}
-      if vim.bo[buf].filetype == 'NvimTree' then
+      if ft == 'NvimTree' then
         local node = tree_rows[row+1]
         local path = row == 0 and (directory_path or '') or (node and M.homepath(node.absolute_path))
         if not path then return end
@@ -987,6 +1138,10 @@ local function file_previewer()
       -- to its private buffer, leaving the original buffer and cursor untouched.
       api.nvim_win_call(win, function()
         vim.wo.wrap, vim.wo.linebreak = true, true
+        if not vim.wo.winhighlight:find('EndOfBuffer:', 1, true) then
+          vim.wo.winhighlight = (vim.wo.winhighlight ~= '' and vim.wo.winhighlight .. ',' or '')
+            .. 'EndOfBuffer:BlogPickerPreview'
+        end
         if entry.value:match('%.md$') then
           if vim.bo[buf].filetype ~= 'markdown' then configure_markdown(buf, entry.value)
           else vim.b[buf].blog_article = articles[entry.value] end
@@ -1351,9 +1506,19 @@ function M.copy_selection()
   vim.cmd.normal({args={(mode:match('^[sS\19]') and '\7' or '') .. 'y'}, bang=true})
 end
 
+function M.open_tag_name(name)
+  local path = require('blog.markdown').tag_page(name)
+  if path then
+    M.open(path)
+    return false
+  end
+  return M.find_tag(name)
+end
+
 function M.open_tag(id)
   local name = require('blog.markdown').tag_name(id)
-  if name then return M.find_tag(name) end
+  if name then return M.open_tag_name(name) end
+  return false
 end
 
 function M.find_tag(name)
@@ -1476,14 +1641,28 @@ _G.BlogMode = function()
   return string.rep(' ', left) .. label .. string.rep(' ', space - left)
 end
 
-function M.update_statusline()
+local function mode_hl()
+  local m = vim.fn.mode():sub(1, 1)
+  if m == 'i' or m == 'R' then return 'BlogStatusModeInsert' end
+  if m == 'v' or m == 'V' or m == '\22' or m == 's' or m == 'S' or m == '\19' then return 'BlogStatusModeVisual' end
+  return 'BlogStatusMode'
+end
+
+_G.BlogStatusLine = function()
   local cols = vim.o.columns
-  local mode = cols >= 64 and '%10{v:lua.BlogMode()}│ ' or '%3{v:lua.BlogMode()}│ '
-  if cols < 30 then mode = '' end
-  local info = cols >= 30 and ' %{v:lua.BlogDocumentInfo()}' or ''
+  local mode = ''
+  if cols >= 30 then
+    local width = cols >= 64 and '%10{v:lua.BlogMode()}' or '%3{v:lua.BlogMode()}'
+    mode = '%#' .. mode_hl() .. '#' .. width .. '%#BlogStatusSep#│ %*'
+  end
+  local info = cols >= 30 and ' %#BlogStatusInfo#%{v:lua.BlogDocumentInfo()}%*' or ''
   local root = '%#BlogHomePath#%@v:lua.BlogOpenHome@%{v:lua.BlogPathRoot()}%T%*'
   local path = '%<%{v:lua.BlogBufferPath()}%{v:lua.BlogBufferModified()}'
-  vim.o.statusline = mode .. root .. path .. '%=' .. info
+  return mode .. root .. path .. '%=' .. info
+end
+
+function M.update_statusline()
+  vim.o.statusline = '%!v:lua.BlogStatusLine()'
 end
 
 local function static_page() notify('reader', false) end

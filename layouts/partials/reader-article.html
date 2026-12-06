@@ -8,20 +8,25 @@
     {{ if not $index }}
       <header>
         <h1>{{ if .Draft }}[Draft] {{ end }}{{ .Title }}</h1>
-        <ul class="reader-info">
-          <li>{{ partial "date.html" . }}</li>
-          {{ with .Params.timeToWatch }}<li>{{ . }} min watch</li>{{ end }}
-        </ul>
-        {{ with .GetTerms "tags" }}
-          <ul class="page-tags" aria-label="Tags">{{ range . }}<li><a href="{{ partial "apache-url.html" .RelPermalink }}">#{{ .LinkTitle }}</a></li>{{ end }}</ul>
-        {{ end }}
+        <div class="reader-meta">
+          <ul class="reader-info">
+            <li>{{ partial "date.html" . }}</li>
+            {{ with .Params.timeToWatch }}<li>{{ . }} min watch</li>{{ end }}
+          </ul>
+          {{ with .GetTerms "tags" }}
+            <ul class="page-tags" aria-label="Tags">{{ range . }}<li><a href="{{ partial "apache-url.html" .RelPermalink }}">#{{ .LinkTitle }}</a></li>{{ end }}</ul>
+          {{ end }}
+        </div>
       </header>
     {{ end }}
     <div class="reader-body">
       {{ $outline := .Fragments.ToHTML 2 6 false }}
       {{ if in $outline "<a " }}
         <aside class="reader-outline">
-          {{ replace $outline `<nav id="TableOfContents">` `<nav aria-label="On this page">` | safeHTML }}
+          <nav aria-label="On this page">
+            <a class="outline-top" href="#top"><span aria-hidden="true">↑ </span>Top</a>
+            {{ replace (replace $outline `<nav id="TableOfContents">` ``) `</nav>` `` | safeHTML }}
+          </nav>
         </aside>
       {{ end }}
       <div class="reader-content">{{ .Content }}</div>

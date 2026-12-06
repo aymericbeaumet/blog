@@ -19,15 +19,19 @@
       {{- end -}}
     {{- end -}}
   {{- else if eq .Kind "term" -}}
-    {{- $text = printf "# Posts tagged %s\n\n[All tags](TAGS.md)\n\n" .Title -}}
+    {{- $text = printf "# Posts tagged %s\n\n[All tags]\n\n" .Title -}}
+    {{- $refs := "[All tags]: TAGS.md\n" -}}
     {{- $pages := .Pages.ByDate.Reverse -}}
-    {{- range $pages -}}
-      {{- $target := partial "file-path.html" . -}}
+    {{- range $i, $p := $pages -}}
+      {{- $target := partial "file-path.html" $p -}}
       {{- $relative := cond (eq $dir (path.Dir $target)) (path.Base $target) (printf "../%s" $target) -}}
       {{- $summary := "" -}}
-      {{- with .Description }}{{ $summary = printf " — %s" . }}{{ end -}}
-      {{- $text = printf "%s- [%s](%s)%s\n" $text .Title $relative $summary -}}
+      {{- with $p.Description }}{{ $summary = printf " — %s" . }}{{ end -}}
+      {{- $id := add $i 1 -}}
+      {{- $text = printf "%s- [%s][%d]%s\n" $text $p.Title $id $summary -}}
+      {{- $refs = printf "%s[%d]: %s\n" $refs $id $relative -}}
     {{- end -}}
+    {{- $text = printf "%s\n%s" $text $refs -}}
   {{- end -}}
   {{- $record := dict "path" $path "url" (partial "workspace-url.html" .) "title" .Title "section" .Section "date" (cond .Date.IsZero "" (.Date.Format "2006-01-02")) "text" $text "images" $images "attachments" $attachments "generated" (not $authored) "directory" (hasSuffix $path "/") -}}
   {{- if eq $path "README.md" -}}

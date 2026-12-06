@@ -43,7 +43,7 @@ export function nativeAssertions(page: Page) {
 		);
 	};
 }
-export async function expectArticleCentered(page: Page) {
+export async function expectArticleCentered(page: Page, paneOnly = false) {
 	const rule = page
 		.locator('.nvim-grid span')
 		.filter({ hasText: /^─{20,}$/ })
@@ -51,18 +51,34 @@ export async function expectArticleCentered(page: Page) {
 	await expect
 		.poll(
 			() =>
-				rule.evaluate((el) => {
+				rule.evaluate((el, paneOnly) => {
 					const box = el.getBoundingClientRect();
 					const divider = document.querySelector('.nvim-divider')?.getBoundingClientRect();
-					const left = divider && divider.height > divider.width ? divider.right : 0;
+					const treeRight = divider && divider.height > divider.width ? divider.right : 0;
+					const cell = box.width / el.textContent.length;
+					if (!paneOnly) {
+						const gutter = 4 * cell;
+						const idealLeft = (innerWidth - box.width) / 2;
+						// When the viewport is wide enough to clear the default explorer,
+						// the rendered Markdown is centered on the full page.
+						if (idealLeft >= treeRight + gutter) {
+							return Math.abs(box.left - (innerWidth - box.right)) / cell;
+						}
+						// When the explorer reaches past page center, keep the column
+						// flush against the explorer gutter without overlapping it.
+						return Math.abs(box.left - (treeRight + gutter)) / cell;
+					}
 					const outline = [...document.querySelectorAll('.nvim-link[title^="#"]')]
 						.map((link) => link.getBoundingClientRect().left)
 						.filter((x) => x >= box.right);
 					const right = Math.min(innerWidth, ...outline);
-					const cell = box.width / el.textContent.length;
-					return Math.abs(box.left - left - (right - box.right)) / cell;
-				}),
-			{ message: 'Both sides of the article have equal space, within one grid cell.' },
+					return Math.abs(box.left - treeRight - (right - box.right)) / cell;
+				}, paneOnly),
+			{
+				message: paneOnly
+					? 'Both sides of the article have equal space in the remaining pane, within one grid cell.'
+					: 'The article is centered on the full page, within one grid cell.',
+			},
 		)
 		.toBeLessThanOrEqual(1.1);
 }
@@ -166,6 +182,8 @@ export async function testMarkdown(browser: Browser, base: string) {
 			);
 
 		await expectArticleCentered(page);
+		const topLink = page.locator('.nvim-link[title="#top"]').first();
+		await expect(topLink).toHaveText('↑ Top');
 		const outlineLink = page.locator('.nvim-link[title="#get-in-touch"]').first();
 		await expect(outlineLink).toHaveText('Get in touch');
 		const outlineRow = () =>
@@ -180,6 +198,13 @@ export async function testMarkdown(browser: Browser, base: string) {
 		await outlineLink.click();
 		await page.waitForURL('**/README.md#get-in-touch');
 		await expect.poll(() => lua("return vim.fn.getline('.')")).toBe('## Get in touch');
+		await topLink.click();
+		await page.waitForURL((url) => url.pathname === '/README.md' && !url.hash);
+		await expect
+			.poll(() => lua<number>('return vim.fn.winsaveview().topline'))
+			.toBeLessThanOrEqual(3);
+		await page.goBack();
+		await page.waitForURL('**/README.md#get-in-touch');
 		await page.goBack();
 		await page.waitForURL('**/README.md');
 		await page.setViewportSize({ width: 1480, height: 900 });
@@ -240,7 +265,9 @@ export async function testMarkdown(browser: Browser, base: string) {
 			{ startX, cell: handle.width },
 			{ timeout: 1000 },
 		);
-		await expectArticleCentered(page);
+		// After the user resizes the explorer, full-page centering gives way to
+		// centering within the remaining pane.
+		await expectArticleCentered(page, true);
 		await titleAligned();
 		const columns = await lua<number>('return vim.o.columns');
 		const dragTo = async (x: number, expectedWidth: number) => {
@@ -255,10 +282,10 @@ export async function testMarkdown(browser: Browser, base: string) {
 				)
 				.toBe(expectedWidth);
 			await titleAligned();
-			await expectArticleCentered(page);
+			await expectArticleCentered(page, true);
 		};
 		await dragTo(0, Math.ceil((columns - 1) / 5));
-		await expectArticleCentered(page);
+		await expectArticleCentered(page, true);
 		await dragTo(page.viewportSize().width - 1, Math.floor(((columns - 1) * 2) / 5));
 		await dragTo(startX + handle.width * 18, startWidth + 18);
 		for (const width of [1100, 1480]) {
@@ -269,7 +296,7 @@ export async function testMarkdown(browser: Browser, base: string) {
 			`);
 			assert.ok(Math.abs(tree - ((startWidth + 18) / (columns - 1)) * available) <= 1);
 			await titleAligned();
-			await expectArticleCentered(page);
+			await expectArticleCentered(page, true);
 		}
 		await lua("require('blog_workspace').toggle_tree()");
 		await viewportFilled();
@@ -452,6 +479,67 @@ export async function testMarkdown(browser: Browser, base: string) {
 		await lua("require('blog_workspace').resize_tree('column', 0)");
 		const articleSection = page.locator('.nvim-link[title="#shallow-clones"]').first();
 		await expect(articleSection).toBeVisible();
+		// Reaching the bottom of a scrollable document highlights the last outline heading.
+		await lua("vim.cmd('normal! G')");
+		await expect(statusRow).toContainText(/markdown │ 100%  $/);
+		await expect(page.locator('.nvim-link[title="#conclusion"]').first()).toHaveCSS(
+			'font-weight',
+			'700',
+		);
+		await lua("vim.cmd('normal! ggzt')");
+		await expect(page.locator('.nvim-link[title="#top"]').first()).toHaveCSS('font-weight', '700');
+		// Interactive targets across tags, outline, explorer, and Telescope keep pointer cursors.
+		const pointerIssues = await page.evaluate(() => {
+			const targets = [
+				...document.querySelectorAll(
+					'.nvim-grid .nvim-tag, .nvim-grid .nvim-link[title^="#"], .nvim-grid .nvim-tree-entry, .nvim-grid .nvim-action',
+				),
+			];
+			const issues: string[] = [];
+			for (const el of targets) {
+				const r = el.getBoundingClientRect();
+				if (r.width <= 0 || r.height <= 0) continue;
+				for (const x of [r.left + 2, r.left + r.width / 2, r.right - 2]) {
+					const hit = document.elementFromPoint(x, r.top + r.height / 2);
+					if (!hit || getComputedStyle(hit).cursor !== 'pointer') {
+						issues.push(
+							`${el.textContent?.trim()}:${hit?.className}:${hit && getComputedStyle(hit).cursor}`,
+						);
+						break;
+					}
+				}
+			}
+			return issues;
+		});
+		assert.deepEqual(
+			pointerIssues,
+			[],
+			'Every tag, outline link, tree entry, and action has an unobstructed pointer cursor',
+		);
+		await page.keyboard.press('Control+k');
+		await expect.poll(() => lua('return vim.bo.filetype')).toBe('TelescopePrompt');
+		await page.locator('[data-entry]').first().waitFor();
+		const pickerCursors = await page.evaluate(() => {
+			const entries = [...document.querySelectorAll('.nvim-grid .nvim-picker-entry')];
+			const trailing = entries.filter((el) => !el.textContent?.trim());
+			const preview = [...document.querySelectorAll('.nvim-grid .nvim-picker-preview')];
+			return {
+				trailingCount: trailing.length,
+				trailingPointers: trailing.every((el) => getComputedStyle(el).cursor === 'pointer'),
+				previewCount: preview.length,
+				previewPointers: preview.every((el) => getComputedStyle(el).cursor === 'pointer'),
+			};
+		});
+		assert.ok(
+			pickerCursors.trailingCount > 0 && pickerCursors.trailingPointers,
+			'Telescope rows keep pointer cursor across trailing space',
+		);
+		assert.ok(
+			pickerCursors.previewCount > 0 && pickerCursors.previewPointers,
+			'Telescope preview pane shows pointer cursor',
+		);
+		await page.keyboard.press('Escape');
+		await expect.poll(() => lua('return vim.bo.filetype')).toBe('markdown');
 		const position = await articleSection.boundingBox();
 		const endColumn = await lua<number>(`
 			local win=vim.api.nvim_get_current_win()

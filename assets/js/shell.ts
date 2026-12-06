@@ -182,9 +182,34 @@ export function createShell(host: ShellHost) {
 		prompt.textContent =
 			scope === 'remote' ? 'guest@aymericbeaumet:' + absolute(mounts.remote.cwd) + '$' : '$';
 	}
-	function print(text: string) {
+	function print(text: string, tone?: 'muted' | 'error') {
 		const line = document.createElement('span');
+		if (tone) line.className = 'shell-' + tone;
 		line.textContent = text.endsWith('\n') ? text : text + '\n';
+		output.append(line);
+		if (output.childElementCount > 500) output.firstElementChild.remove();
+	}
+	function printCommand(leader: string, text: string) {
+		const line = document.createElement('span');
+		const badge = document.createElement('em');
+		badge.className = 'shell-prompt';
+		badge.textContent = leader;
+		line.append(badge, document.createTextNode(' ' + text + '\n'));
+		output.append(line);
+		if (output.childElementCount > 500) output.firstElementChild.remove();
+	}
+	function printEntries(entries: [string, 'file' | 'directory'][]) {
+		const line = document.createElement('span');
+		entries.forEach(([name, kind], i) => {
+			if (i) line.append(document.createTextNode('  '));
+			if (kind === 'directory') {
+				const dir = document.createElement('em');
+				dir.className = 'shell-dir';
+				dir.textContent = name + '/';
+				line.append(dir);
+			} else line.append(document.createTextNode(name));
+		});
+		line.append(document.createTextNode('\n'));
 		output.append(line);
 		if (output.childElementCount > 500) output.firstElementChild.remove();
 	}
@@ -308,10 +333,13 @@ export function createShell(host: ShellHost) {
 				const path = pathOf(arg ?? '.');
 				const entries = await fs.directory(path);
 				if (entries) {
-					if (entries.length)
-						stdout(
-							entries.map(([name, kind]) => name + (kind === 'directory' ? '/' : '')).join('  '),
-						);
+					if (entries.length) {
+						if (redirect)
+							stdout(
+								entries.map(([name, kind]) => name + (kind === 'directory' ? '/' : '')).join('  '),
+							);
+						else printEntries(entries);
+					}
 				} else {
 					const parts = path.split('/');
 					const name = parts.pop();
@@ -362,12 +390,12 @@ export function createShell(host: ShellHost) {
 					scope = 'local';
 					mount.cwd = mount.previous = '';
 					historyIndex = histories.local.entries.length;
-					print('Connection to ' + guestHost + ' closed.');
+					print('Connection to ' + guestHost + ' closed.', 'muted');
 					updatePrompt();
 				} else await endLocalSession();
 				break;
 			case 'ssh':
-				await connectSsh(args, print);
+				await connectSsh(args, (text) => print(text, 'muted'));
 				scope = 'remote';
 				historyIndex = histories.remote.entries.length;
 				updatePrompt();
@@ -383,14 +411,14 @@ export function createShell(host: ShellHost) {
 		input.value = '';
 		input.readOnly = true;
 		commandLine.hidden = true;
-		print(prompt.textContent + ' ' + line);
+		printCommand(prompt.textContent, line);
 		if (!eof) histories[scope].record(line);
 		historyIndex = histories[scope].entries.length;
 		draft = '';
 		try {
 			await execute(eof ? 'exit' : line);
 		} catch (error) {
-			print(error instanceof Error ? error.message : String(error));
+			print(error instanceof Error ? error.message : String(error), 'error');
 		} finally {
 			input.readOnly = false;
 			if (!shell.hidden && !input.disabled) {
@@ -408,7 +436,7 @@ export function createShell(host: ShellHost) {
 		}
 		if (event.key === 'Tab' && !event.shiftKey && input.value) {
 			event.preventDefault();
-			void complete().catch((error) => print(error.message));
+			void complete().catch((error) => print(error.message, 'error'));
 			return;
 		}
 		if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
@@ -425,7 +453,7 @@ export function createShell(host: ShellHost) {
 			switch (event.key.toLowerCase()) {
 				case 'c':
 					if (input.selectionStart !== input.selectionEnd) return;
-					print(prompt.textContent + ' ' + input.value + '^C');
+					printCommand(prompt.textContent, input.value + '^C');
 					input.value = '';
 					historyIndex = histories[scope].entries.length;
 					break;
@@ -458,13 +486,13 @@ export function createShell(host: ShellHost) {
 				const ssh = document.querySelector('#ssh-command')?.textContent;
 				const login = document.querySelector('#last-login')?.textContent;
 				if (ssh && login) {
-					print('$ ' + ssh);
-					print(login);
+					printCommand('$', ssh);
+					print(login, 'muted');
 				}
-				print('guest@aymericbeaumet:' + home + '$ ' + launchCommand);
+				printCommand('guest@aymericbeaumet:' + home + '$', launchCommand);
 			}
 			job = stopped ? launchCommand : undefined;
-			if (job) print('[1]+  Stopped   ' + job);
+			if (job) print('[1]+  Stopped   ' + job, 'muted');
 			updatePrompt();
 			shell.hidden = false;
 			commandLine.hidden = false;

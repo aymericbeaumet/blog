@@ -104,6 +104,10 @@ local function update()
       local offset_rows = math.floor((info.height-state.thumbRows)*state.fraction+0.5)
       draw_thumb(state.top + offset_rows, state.endColumn-1, state.thumbRows)
     end
+    local workspace = package.loaded['blog_workspace']
+    if workspace and workspace.update_outline_active then
+      workspace.update_outline_active(win, offset, state.fraction)
+    end
   end
   if state.thumbRows == 0 then M.hide_thumb() end
   if not last or last.win ~= win or not vim.deep_equal(last.state, state) then

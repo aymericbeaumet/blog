@@ -42,7 +42,7 @@ export async function testReaderStress(browser: Browser, base: string) {
 					.evaluateAll((links) =>
 						links.map((link) => decodeURIComponent(link.getAttribute('href').slice(1))),
 					),
-				headings,
+				headings.length ? ['top', ...headings] : [],
 				file + ' section links',
 			);
 			const parent = documentColumn.locator('.workspace-path a[rel=up]');
@@ -108,9 +108,10 @@ export async function testReaderStress(browser: Browser, base: string) {
 		const enhanced = await browser.newPage({ viewport: { width: 1440, height: 800 } });
 		try {
 			await enhanced.goto(base + '/' + angularArticle + '/?mode=apache');
-			const link = enhanced
-				.getByRole('navigation', { name: 'On this page' })
-				.getByRole('link', { name: 'Explanations', exact: true });
+			const nav = enhanced.getByRole('navigation', { name: 'On this page' });
+			const top = nav.locator('a.outline-top');
+			assert.equal(await top.getAttribute('href'), '#top');
+			const link = nav.getByRole('link', { name: 'Explanations', exact: true });
 			for (let click = 0; click < 2; click++) {
 				await link.click();
 				assert.ok(await link.evaluate((el) => el.getAnimations().length > 0));
@@ -120,6 +121,40 @@ export async function testReaderStress(browser: Browser, base: string) {
 					await feedback.finished;
 				});
 			}
+			await top.click();
+			await enhanced.waitForFunction(() => window.scrollY === 0 && !location.hash);
+			await enhanced.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+			await enhanced.waitForFunction(() =>
+				[...document.querySelectorAll('.reader-outline ul a')]
+					.at(-1)
+					?.classList.contains('current'),
+			);
+			const articleLinkCursors = await enhanced.evaluate(() =>
+				[...document.querySelectorAll('#reader a[href]')].every(
+					(a) => getComputedStyle(a).cursor === 'pointer',
+				),
+			);
+			assert.ok(articleLinkCursors, 'Every Apache article link shows a pointer cursor');
+			await enhanced.goto(base + '/notes/?mode=apache');
+			const rowHit = await enhanced.evaluate(() => {
+				const tr = document.querySelector('.directory-index tbody tr:nth-child(2)');
+				const a = tr?.querySelector('a');
+				if (!tr || !a) return null;
+				const r = tr.getBoundingClientRect();
+				const left = document.elementFromPoint(r.left + 8, r.top + r.height / 2);
+				const right = document.elementFromPoint(r.right - 8, r.top + r.height / 2);
+				return {
+					leftIsLink: left === a,
+					rightIsLink: right === a,
+					leftCursor: left && getComputedStyle(left).cursor,
+					rightCursor: right && getComputedStyle(right).cursor,
+				};
+			});
+			assert.deepEqual(
+				rowHit,
+				{ leftIsLink: true, rightIsLink: true, leftCursor: 'pointer', rightCursor: 'pointer' },
+				'Apache directory rows are full-row pointer links on desktop',
+			);
 		} finally {
 			await enhanced.close();
 		}

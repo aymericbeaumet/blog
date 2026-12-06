@@ -24,6 +24,19 @@ end
 
 function M.tag_name(id) return tag_names[id] end
 
+local function tag_slug(name)
+  return vim.fn.tolower(name):gsub('[^%w]+', '-'):gsub('^%-+', ''):gsub('%-+$', '')
+end
+
+function M.tag_page(name)
+  local slug = name and tag_slug(name) or ''
+  if slug == '' then return end
+  local path = 'tags/' .. slug .. '.md'
+  if vim.uv.fs_stat('/nvim/pages/' .. path) or vim.uv.fs_lstat(vim.env.HOME .. '/' .. path) then
+    return path, '/tags/' .. slug .. '/'
+  end
+end
+
 local function front_matter(lines, last)
   local fields, tags, key = {}, {}, nil
   local function tag(value, row, start)
@@ -170,7 +183,7 @@ local function parse_document(lines, article)
         while anchors[id] do n = n + 1; id = base .. '-' .. n end
         anchors[id] = row
         -- The header already carries the heading that opens the document.
-        if row > head_last then sections[#sections+1] = {level=level, title=title, id=id} end
+        if row > head_last then sections[#sections+1] = {level=level, title=title, id=id, row=row} end
       elseif marker then
         fenced[row], fence = true, marker
       else
@@ -401,13 +414,20 @@ local function update_context(owner)
     local parts, col = {string.rep(' ', indent)}, indent
     for _, chunk in ipairs(chunks) do
       local value, group = chunk[1], chunk[2]
+      local url
       if group == 'Title' then
         -- Reserve the full text column for the proportional, read-only title.
         value = value .. string.rep(' ', width - vim.fn.strdisplaywidth(value))
         group = 'BlogArticleTitle'
+      else
+        local tag_id = tonumber(group:match('^BlogTag(%d+)$'))
+        if tag_id then
+          local _, page_url = M.tag_page(tag_names[tag_id])
+          url = page_url
+        end
       end
       parts[#parts+1] = value
-      highlights[#highlights+1] = {line-1,col,col+#value,group}
+      highlights[#highlights+1] = {line-1,col,col+#value,group,url}
       col = col + #value
     end
     text[line] = table.concat(parts)
@@ -416,7 +436,9 @@ local function update_context(owner)
   api.nvim_buf_set_lines(state.buf, 0, -1, false, text)
   api.nvim_buf_clear_namespace(state.buf, context_ns, 0, -1)
   for _, mark in ipairs(highlights) do
-    api.nvim_buf_set_extmark(state.buf,context_ns,mark[1],mark[2],{end_col=mark[3],hl_group=mark[4]})
+    local opts = {end_col=mark[3], hl_group=mark[4]}
+    if mark[5] then opts.url = mark[5] end
+    api.nvim_buf_set_extmark(state.buf,context_ns,mark[1],mark[2],opts)
   end
   vim.bo[state.buf].modifiable = false
   local height = header_height(#rows, total_height)
@@ -637,8 +659,17 @@ end
 local section_target = api.nvim_create_namespace('blog_section_target')
 
 function M.jump_to_heading(fragment)
-  local row = document().anchors[fragment:gsub('^#', '')]
-  if not row then return false end
+  local id = fragment:gsub('^#', '')
+  local row = document().anchors[id]
+  if not row then
+    if id == 'top' then
+      vim.cmd('normal! gg0zt')
+      local first = M.first_row(api.nvim_get_current_buf())
+      if first then api.nvim_win_set_cursor(0, {first, 0}) end
+      return 'BlogSectionTargetTop'
+    end
+    return false
+  end
   local buf = api.nvim_get_current_buf()
   local group = 'BlogSectionTarget' .. buf .. '_' .. row
   -- The special color carries a group identity without changing the Markdown

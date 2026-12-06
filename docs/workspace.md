@@ -35,20 +35,22 @@ tree lists them as read-only Markdown files beside `tags/TAGS.md` and reveals
 the current topic on navigation. The file finder uses the physical home.
 
 The compatibility view centers the article on a white page. Its serif headings,
-underlined links and horizontal rules match the directory listings. The path
-above the title links each directory segment separately. Headings have stable
-fragment links that work without JavaScript. On wide screens, a sticky outline
-uses the right margin beside the centered article and links directly to its
-sections. Physical directories use Apache-style HTML indexes of the same
-workspace paths, with parent links, file sizes, modification times and the
-public-domain Apache directory icons. The home listing starts with README.md,
-followed by the directories in alphabetical order. Published files and image
-previews have the same address in both modes. The homepage opens `README.md` in
-the reader as well. The listing of the home is the same page at `/#directory=`,
-where parent links and `:Directory` lead, and a style rule shows it without
-JavaScript. Add `?mode=apache` to read the static version, or use `:Apache` in
-Neovim. Removing the mode parameter restores the device default. No browser
-preference is saved. `:Directory` opens the containing folder.
+underlined links and horizontal rules match the directory listings and topic
+pages. The path above the title links each directory segment separately.
+Headings have stable fragment links that work without JavaScript. On wide
+screens, a sticky outline uses the right margin beside the centered article,
+with a top-of-page link above the first heading, active-section highlighting
+while scrolling, and direct links to every section. Physical directories use
+Apache-style HTML indexes of the same workspace paths, with parent links, file
+sizes, modification times and the public-domain Apache directory icons. The home
+listing starts with README.md, followed by the directories in alphabetical
+order. Published files and image previews have the same address in both modes.
+The homepage opens `README.md` in the reader as well. The listing of the home is
+the same page at `/#directory=`, where parent links and `:Directory` lead, and a
+style rule shows it without JavaScript. Add `?mode=apache` to read the static
+version, or use `:Apache` in Neovim. Removing the mode parameter restores the
+device default. No browser preference is saved. `:Directory` opens the
+containing folder.
 
 Devices whose primary pointer is coarse and cannot hover default to the reader
 in either orientation. Save-Data and 2G connections also default to HTML. The
@@ -89,16 +91,17 @@ transcript and keep the terminal's color until the editor draws.
 
 ## Editor and files
 
-The login, shell and editor use the same responsive monospace metrics. In Normal
-mode, Ctrl+Z (or `:suspend`) hands the terminal to a TypeScript shell. `jobs`
-lists the stopped editor and `fg` restores that instance with its cursor,
-windows and unsaved buffers intact. Use `pwd`, `cd`, `ls` and `cat` to browse
-the workspace, Tab to complete a path and the arrow keys for command history.
-`nvim PATH` opens a file or directory. After `:qa`, the shell can start a fresh
-editor using saved files. `vim`, `neovim` and `v` also open the editor. Run
-`help` for one line per command, or `help COMMAND` for a single entry. `env`
-prints the guest environment, including the current and previous directories.
-Shell variables such as `$HOME` and `$PWD` work in arguments.
+The login, shell and editor share Neovim's dark theme and responsive monospace
+metrics. In Normal mode, Ctrl+Z (or `:suspend`) hands the terminal to a
+TypeScript shell. `jobs` lists the stopped editor and `fg` restores that
+instance with its cursor, windows and unsaved buffers intact. Use `pwd`, `cd`,
+`ls` and `cat` to browse the workspace, Tab to complete a path and the arrow
+keys for command history. `nvim PATH` opens a file or directory. After `:qa`,
+the shell can start a fresh editor using saved files. `vim`, `neovim` and `v`
+also open the editor. Run `help` for one line per command, or `help COMMAND` for
+a single entry. `env` prints the guest environment, including the current and
+previous directories. Shell variables such as `$HOME` and `$PWD` work in
+arguments.
 
 A foreground command owns the terminal until it exits or suspends. From the
 guest prompt, `exit` or Ctrl+D on an empty line disconnects SSH and closes the
@@ -106,14 +109,16 @@ editor job. Written files survive logout. The local `$` prompt accepts
 `ssh guest@aymericbeaumet.com` to reconnect in place. It prints the last-login
 line and returns a guest prompt in the workspace home. Run `nvim README.md` to
 open the editor. At the outer prompt, `exit` or Ctrl+D leaves the exit message
-on screen for five seconds. The transcript then dissolves into the Matrix over
-about three seconds. Its characters turn green and fall from where they stood
-while the rain and the darker background fade in, followed by the sign-off
-message. The Matrix screen stays open until the visitor chooses **Start a new
-session** with a click or Enter. Reduced-motion users get the final screen
-immediately with a still background. Both shells support `history` and Up/Down
-recall, including restoring a partially typed command. Each keeps its own recent
-commands in the tab’s session storage across reconnects and reloads.
+on screen for five seconds. The transcript then dissolves into multi-layered
+Katakana digital rain over about three seconds. Its characters turn green and
+fall from where they stood while the rain and the darker background fade in,
+followed by the sign-off message. Moving the pointer through the rain gently
+brightens and mutates nearby glyphs. The Matrix screen stays open until the
+visitor chooses **Start a new session** with a click or Enter. Reduced-motion
+users get the final screen immediately with a still background. Both shells
+support `history` and Up/Down recall, including restoring a partially typed
+command. Each keeps its own recent commands in the tab’s session storage across
+reconnects and reloads.
 
 Enter the Konami code (↑ ↑ ↓ ↓ ← → ← → B A) in the reader, a directory listing,
 Neovim or either shell to visit the Matrix. Choose **Return** or press Escape to
@@ -144,13 +149,16 @@ explorer’s cursor line is a second band, so neither stops where a name ends.
 nvim-tree colors names at Neovim’s user priority, which the open file’s color
 has to exceed. The grid keeps glyphs at their native size during a resize. Its
 last column fills any leftover pixels at the right edge. Markdown wraps at 80
-cells when space allows. The reading column has equal gaps to the explorer on
-the left and the section links on the right. When either is absent, the
-corresponding window edge takes its place. The outline appears when its labels
-have at least 20 columns. With the outline visible, each gap stays between six
-and eight cells, even on a wide desktop. The outline starts level with the
-article body and stays in place while scrolling or switching modes. Choosing a
-section highlights its outline entry and heading and opens its URL fragment. The
+cells when space allows. By default, the rendered Markdown column is centered on
+the full page, independent of the explorer and the right outline. Once the
+visitor resizes the explorer, the reading column switches to equal gaps to the
+explorer on the left and the section links (or viewport edge) on the right. The
+outline appears when its labels have at least 20 columns, with a six-to-eight
+cell gap beside the prose even on a wide desktop. It starts level with the
+article body with a `↑ Top` link above the first heading, highlights the active
+section while scrolling, and stays in place through Insert mode. Choosing a
+section highlights its outline entry and heading and opens its URL fragment;
+choosing `↑ Top` returns to the top of the document and clears the fragment. The
 heading lands below the four faded rows, or as high as it can when the jump
 reaches the end of the document. In Normal mode a click or tap follows the link
 under the pointer, even if the text reflows before release. Dragging across a
@@ -194,12 +202,15 @@ appears. The next article takes over the header split, and `compose` in
 `src/nvim/markdown.lua` withholds the header’s own redraws until the windows
 around the text are final.
 
-Click a tag such as `#browserify` in an article header, or enter the same query
-in the file finder with Cmd+K (Ctrl+K on Linux and Windows). Telescope matches
-the tag in Markdown front matter and highlights the matching tag in the preview
-header. Append a space and part of a filename to narrow the results, or remove
-the tag to search all files. Quote tags with spaces, as in
-`#"performance tuning"`. `:FindTag browserify` opens the same query.
+Click a published tag such as `#browserify` in an article header in either mode
+to open its `/tags/<slug>/` topic page (middle-click or modifier-click opens it
+in another tab). Unpublished local tags fall back to Telescope tag search. To
+filter files by tag inside the file finder, press Cmd+K (Ctrl+K on Linux and
+Windows) and enter `#browserify`, or run `:FindTag browserify`. Telescope
+matches the tag in Markdown front matter and highlights the matching tag in the
+preview header. Append a space and part of a filename to narrow the results, or
+remove the tag to search all files. Quote tags with spaces, as in
+`#"performance tuning"`.
 
 Telescope lists filenames on the left in the order of the explorer and previews
 the selected file on the right, under its path, with the document’s header,

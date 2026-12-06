@@ -82,7 +82,7 @@ export async function testPinnedHeadings(page: Page, lua: Lua) {
 	await lua("vim.cmd('normal! ggzt')");
 	await expect.poll(openingRow).toBe(initial);
 	const tagBox = await tag.boundingBox();
-	await tag.click();
+	await page.keyboard.press('Control+k');
 	await expect.poll(() => lua('return vim.bo.filetype')).toBe('TelescopePrompt');
 	await page.mouse.move(tagBox.x, firstTitle.y / 2);
 	await page.mouse.wheel(170, 170);

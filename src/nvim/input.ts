@@ -298,8 +298,10 @@ export function bindInput(
 		handledPointer = tagId > 0;
 		if (tagId) {
 			const id = tagId;
-			openPicker(() =>
-				session.call('nvim_exec_lua', ["return require('blog_workspace').open_tag(...)", [id]]),
+			openPicker(
+				() =>
+					session.call('nvim_exec_lua', ["return require('blog_workspace').open_tag(...)", [id]]),
+				true,
 			).catch(console.error);
 		} else if (!linkTarget) left('press', point, clicks);
 	}
@@ -344,14 +346,15 @@ export function bindInput(
 				: event.target;
 		pickerEntry =
 			target instanceof HTMLElement ? Number(target.dataset.entry) || undefined : undefined;
+		// The link's row can move between this frame and the native processing
+		// of the release.
+		linkTarget = linkAt(target);
 		const tag =
+			!linkTarget &&
 			target instanceof Element &&
 			screen.dataset.mode?.startsWith('normal') &&
 			target.closest('.nvim-tag');
 		tagId = tag ? Number(tag.className.match(/\btag-(\d+)\b/)?.[1]) || 0 : 0;
-		// The link's row can move between this frame and the native processing
-		// of the release.
-		linkTarget = linkAt(target);
 		dragCell = touchOrigin;
 		touchY = event.clientY;
 		moved = false;

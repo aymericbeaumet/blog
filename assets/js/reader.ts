@@ -67,18 +67,80 @@ export function selectAssetPreview(reader: HTMLElement) {
 
 export function enableOutlineFeedback() {
 	const outline = document.querySelector<HTMLElement>('.reader-outline');
+	if (!outline) return;
 	let highlights: Animation[] = [];
-	outline?.addEventListener('click', (event) => {
+	const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+	const flash = (elements: HTMLElement[]) => {
+		for (const animation of highlights) animation.cancel();
+		const highlight = '#dee8f2';
+		const end = reduced() ? highlight : 'transparent';
+		highlights = elements.map((element) =>
+			element.animate([{ backgroundColor: highlight }, { backgroundColor: end }], 700),
+		);
+	};
+	outline.addEventListener('click', (event) => {
 		if (event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
 		const link = (event.target as Element).closest<HTMLAnchorElement>('a[href^="#"]');
 		if (!link) return;
-		const heading = document.getElementById(decodeURIComponent(link.hash.slice(1)));
+		const id = decodeURIComponent(link.hash.slice(1));
+		if (id === 'top') {
+			event.preventDefault();
+			if (location.hash) {
+				const clean = new URL(location.href);
+				clean.hash = '';
+				history.pushState(null, '', clean);
+			}
+			window.scrollTo({ top: 0, behavior: reduced() ? 'auto' : 'smooth' });
+			flash([link]);
+			return;
+		}
+		const heading = document.getElementById(id);
 		if (!heading) return;
-		for (const animation of highlights) animation.cancel();
-		const highlight = '#dee8f2';
-		const end = matchMedia('(prefers-reduced-motion: reduce)').matches ? highlight : 'transparent';
-		highlights = [link, heading].map((element) =>
-			element.animate([{ backgroundColor: highlight }, { backgroundColor: end }], 700),
-		);
+		flash([link, heading]);
 	});
+
+	const topLink = outline.querySelector<HTMLAnchorElement>('a.outline-top');
+	const sectionLinks = Array.from(outline.querySelectorAll<HTMLAnchorElement>('ul a[href^="#"]'))
+		.map((link) => ({
+			link,
+			heading: document.getElementById(decodeURIComponent(link.hash.slice(1))),
+		}))
+		.filter((item): item is { link: HTMLAnchorElement; heading: HTMLElement } =>
+			Boolean(item.heading),
+		);
+	if (!sectionLinks.length) return;
+	let active: HTMLAnchorElement | null = null;
+	let pending = 0;
+	const updateActive = () => {
+		pending = 0;
+		let current: HTMLAnchorElement | null = topLink;
+		const atBottom =
+			window.scrollY > 0 &&
+			window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2;
+		if (atBottom) {
+			current = sectionLinks[sectionLinks.length - 1].link;
+		} else if (window.scrollY > 24) {
+			const cutoff = Math.min(120, Math.max(72, window.innerHeight * 0.14));
+			for (const { link, heading } of sectionLinks) {
+				if (heading.getBoundingClientRect().top <= cutoff) current = link;
+			}
+		}
+		if (current === active) return;
+		if (active) {
+			active.classList.remove('current');
+			active.removeAttribute('aria-current');
+		}
+		active = current;
+		if (active) {
+			active.classList.add('current');
+			active.setAttribute('aria-current', 'location');
+		}
+	};
+	const schedule = () => {
+		if (!pending) pending = requestAnimationFrame(updateActive);
+	};
+	window.addEventListener('scroll', schedule, { passive: true });
+	window.addEventListener('resize', schedule, { passive: true });
+	window.addEventListener('hashchange', schedule);
+	updateActive();
 }

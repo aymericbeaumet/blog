@@ -37,6 +37,10 @@ async function browseTagIndex(browser: Browser, base: string) {
 				'.nvim-link[title="../' + note + '"]',
 			).click();
 			await at('/' + note);
+			await select('#performance', '.nvim-tag[title="/tags/performance/"]').click();
+			await at('/tags/performance');
+			await page.goBack();
+			await at('/' + note);
 			await page.goBack();
 			await at('/tags/git');
 			if (editor) {
@@ -134,23 +138,26 @@ export async function testTags(browser: Browser, base: string) {
 			await expect(visible).toBeVisible();
 			if (mobile) await visible.tap();
 			else await visible.click();
-			await page.keyboard.type(' automatic');
-			await expect
-				.poll(() =>
-					native(
-						"if vim.bo.filetype=='TelescopePrompt' then return require('telescope.actions.state').get_current_picker(vim.api.nvim_get_current_buf()):_get_prompt() end",
-					),
-				)
-				.toBe('#performance automatic');
-			await page.keyboard.press('Enter');
+			await page.waitForURL(url('tags/performance/'));
+			await expect(grid).toContainText('Posts tagged performance');
+			await grid.locator(`.nvim-link[title="../${talk}"]`).first().click();
 			await page.waitForURL(url(talk));
 			await native("require('blog_workspace').open(...)", note);
 			await expect(grid).toContainText('Faster git clones');
 
-			const openTag = async (label: string) => {
-				const target = tag(label);
-				if (mobile) await target.tap();
-				else await target.click();
+			// Unpublished local tags fall back to Telescope tag search.
+			await native("require('blog_workspace').open('lab.md')");
+			const localTag = tag('#performance, tuning');
+			await expect(localTag).toBeVisible();
+			if (mobile) await localTag.tap();
+			else await localTag.click();
+			await expect.poll(() => native('return vim.bo.filetype')).toBe('TelescopePrompt');
+			await page.keyboard.press('Escape');
+			await native("require('blog_workspace').open(...)", note);
+			await expect(grid).toContainText('Faster git clones');
+
+			const findTag = async (label: string) => {
+				await native("require('blog_workspace').find_tag(...)", label.replace(/^#/, ''));
 				await expect.poll(() => native('return vim.bo.filetype')).toBe('TelescopePrompt');
 			};
 			const info = () =>
@@ -207,7 +214,7 @@ export async function testTags(browser: Browser, base: string) {
 					.first();
 				await expect(title).toBeVisible();
 				const articleTitleBounds = await title.boundingBox();
-				await openTag('#productivity');
+				await findTag('#productivity');
 				await expect.poll(previewMatches).toBe('#productivity');
 				assert.deepEqual(await title.boundingBox(), articleTitleBounds);
 				await page.keyboard.press('Control+n');
@@ -220,7 +227,7 @@ export async function testTags(browser: Browser, base: string) {
 				assert.deepEqual(await title.boundingBox(), articleTitleBounds);
 			}
 			await native("require('blog_workspace').open(...)", browserify);
-			await openTag('#browserify');
+			await findTag('#browserify');
 			await expect.poll(async () => (await info()).prompt).toBe('#browserify');
 			await expect.poll(paths).toEqual(['lab.md', browserify]);
 			const clicked = (await info()).paths;
@@ -242,7 +249,7 @@ export async function testTags(browser: Browser, base: string) {
 			await expect.poll(async () => (await info()).paths[0]).toBe('projects/gors.md');
 			await page.keyboard.press('Escape');
 			await native("require('blog_workspace').open(...)", note);
-			await openTag('#performance');
+			await findTag('#performance');
 			await expect.poll(paths).toEqual(['lab.md', note, talk]);
 			const results = await info();
 			assert.deepEqual(
@@ -337,7 +344,7 @@ export async function testTags(browser: Browser, base: string) {
 				documentStyles = rendered.slice(0, 2);
 				await native("require('blog_workspace').open(...)", note);
 				await expect(grid).toContainText('Faster git clones with sparse checkouts');
-				await openTag('#performance');
+				await findTag('#performance');
 			}
 
 			await page.keyboard.type(' automatic');
@@ -354,7 +361,7 @@ export async function testTags(browser: Browser, base: string) {
 			await expect.poll(async () => (await info()).prompt).toBe('#performance');
 			await page.keyboard.press('Escape');
 			await native("vim.cmd('normal! Gzt')");
-			await openTag('#performance');
+			await findTag('#performance');
 			const tagPrompt = await native<number>('return vim.api.nvim_get_current_buf()');
 			await page.keyboard.press('Escape');
 			await page.keyboard.press('Control+k');

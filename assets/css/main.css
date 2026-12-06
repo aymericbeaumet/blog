@@ -1,12 +1,24 @@
 :root {
 	color-scheme: light;
 	--mono: 'IBM Plex Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', monospace;
+	--reader-mono: 'SFMono-Regular', ui-monospace, Menlo, Consolas, 'Liberation Mono', monospace;
 	--terminal-size: 15px;
+	--nvim-bg: #0b0c0e;
+	--nvim-surface: #101114;
+	--nvim-chrome: #23252a;
+	--nvim-border: #33353a;
+	--nvim-fg: #d3d5da;
+	--nvim-fg-bright: #f2f2f4;
+	--nvim-muted: #a3a6ad;
+	--nvim-accent: #f5b96c;
+	--nvim-prompt: #9ad0cb;
+	--nvim-error: #e5a784;
+	--nvim-selection: #373f50;
 }
 body {
 	margin: 0;
 	background: white;
-	color: #252525;
+	color: #222428;
 }
 body.editing {
 	overflow: hidden;
@@ -16,8 +28,11 @@ body.editing {
 	top: -5rem;
 	left: 8px;
 	z-index: 20;
-	padding: 0.4rem;
+	padding: 0.4rem 0.65rem;
 	background: white;
+	color: #181a1f;
+	border: 1px solid #c8ccd2;
+	font: 0.85rem/1.4 var(--reader-mono);
 }
 .skip:focus {
 	top: 8px;
@@ -27,10 +42,22 @@ body.editing {
 	padding: clamp(1rem, 3vw, 2.5rem);
 }
 #reader a {
-	text-underline-offset: 0.14em;
+	color: #1a4b9c;
+	text-decoration-color: rgb(26 75 156 / 45%);
+	text-underline-offset: 0.16em;
+}
+#reader a[href],
+.skip,
+#notice a[href] {
+	cursor: pointer;
+}
+#reader a:visited {
+	color: #5b3a8a;
+	text-decoration-color: rgb(91 58 138 / 45%);
 }
 #reader a:hover {
-	text-decoration-thickness: 2px;
+	text-decoration-color: currentColor;
+	text-decoration-thickness: 1.5px;
 }
 #reader a:focus-visible {
 	outline: 2px solid currentColor;
@@ -49,8 +76,6 @@ body.editing {
 	position: fixed;
 	inset: 0;
 	visibility: hidden;
-	--nvim-bg: #0b0c0e;
-	--nvim-fg: #d3d5da;
 	background: var(--nvim-bg);
 	color: var(--nvim-fg);
 	color-scheme: dark;
@@ -68,7 +93,7 @@ body.editing {
 @media screen {
 	.booting body {
 		overflow: hidden;
-		background: #0b0c0e;
+		background: var(--nvim-bg);
 	}
 	.booting #reader,
 	.leaving #reader {
@@ -97,7 +122,12 @@ body.editing {
 .nvim-scroll-fade {
 	position: absolute;
 	pointer-events: none;
-	background: linear-gradient(to bottom, rgb(11 12 14 / 60%), transparent);
+	background: linear-gradient(
+		to bottom,
+		rgb(11 12 14 / 78%) 0%,
+		rgb(11 12 14 / 35%) 55%,
+		transparent 100%
+	);
 }
 .picker-open .nvim-scroll-fade {
 	display: none;
@@ -116,7 +146,7 @@ body.editing {
 	display: none;
 }
 .nvim-scrollbar:focus-visible {
-	outline: 1px solid #a4b9ab;
+	outline: 1px solid var(--nvim-accent);
 	outline-offset: -1px;
 }
 @media (pointer: coarse) {
@@ -139,12 +169,16 @@ body.editing {
 	right: 15px;
 	bottom: 52px;
 	max-width: calc(100% - 30px);
-	padding: 6px 11px;
-	background: #272d28;
-	border: 1px solid #515a4f;
-	border-radius: 3px;
-	color: #e5e4dd;
+	padding: 7px 12px;
+	background: var(--nvim-chrome);
+	border: 1px solid var(--nvim-border);
+	border-radius: 4px;
+	box-shadow: 0 8px 24px rgb(0 0 0 / 45%);
+	color: var(--nvim-fg);
 	font: 12px/1.6 var(--mono);
+}
+#notice a {
+	color: var(--nvim-prompt);
 }
 #notice:empty {
 	display: none;
@@ -160,7 +194,7 @@ body.editing {
 .directory-index table {
 	max-width: 100%;
 	border-collapse: collapse;
-	font: 0.9rem/1.45 monospace;
+	font: 0.9rem/1.5 var(--reader-mono);
 	font-variant-numeric: tabular-nums;
 }
 .directory-index th:first-child,
@@ -168,7 +202,7 @@ body.editing {
 	padding-left: 26px;
 }
 .file-icon {
-	background-position: left 0.4em;
+	background-position: left 0.42em;
 	background-size: 20px 22px;
 	background-repeat: no-repeat;
 }
@@ -195,17 +229,33 @@ body.editing {
 }
 .directory-index thead,
 .directory-index tbody {
-	border-bottom: 1px solid #888;
+	border-bottom: 1px solid #c8ccd2;
+}
+.directory-index thead th {
+	color: #59606b;
+	font-weight: 600;
+}
+.directory-index tbody tr {
+	position: relative;
 }
 .directory-index tbody tr:hover,
 .directory-index tbody tr:focus-within {
-	background-color: #f1f3f5;
+	background-color: #f5f7fa;
+}
+/* Keep one native link per entry, with its icon and metadata inside the hit area. */
+.directory-index td.file-icon a::after {
+	content: '';
+	position: absolute;
+	inset: 0;
 }
 .directory-index th,
 .directory-index td {
 	text-align: left;
 	vertical-align: top;
-	padding: 0.38em 1.5em 0.38em 0;
+	padding: 0.42em 1.5em 0.42em 0;
+}
+.directory-index td:not(:first-child) {
+	color: #59606b;
 }
 .directory-index :is(th, td):first-child {
 	overflow-wrap: anywhere;
@@ -244,7 +294,7 @@ body.editing {
 	height: auto;
 }
 .workspace-path {
-	font: 0.85rem/1.5 monospace;
+	font: 0.85rem/1.5 var(--reader-mono);
 	white-space: nowrap;
 	overflow-x: auto;
 }
@@ -259,9 +309,9 @@ body.editing {
 	min-height: 100vh;
 	padding: 0 clamp(1.2rem, 4.5vw, 5rem) 4rem;
 	background: white;
-	color: #252525;
+	color: #222428;
 	font:
-		1.0625rem/1.6 Georgia,
+		1.0625rem/1.62 Georgia,
 		'Times New Roman',
 		serif;
 }
@@ -271,13 +321,13 @@ body.editing {
 	padding-top: clamp(1rem, 3vw, 2.5rem);
 }
 .reader-navigation {
-	margin-bottom: 1rem;
-	color: #555;
+	margin-bottom: 1.15rem;
+	color: #5e6570;
 }
 .content-page h1,
 .content-page h2,
 .content-page h3 {
-	color: #181818;
+	color: #14161a;
 	font-family: Georgia, 'Times New Roman', serif;
 	font-weight: bold;
 	text-wrap: pretty;
@@ -285,33 +335,59 @@ body.editing {
 .content-page h1 {
 	margin: 0 0 0.55em;
 	font-size: clamp(1.7rem, 4vw, 2rem);
-	line-height: 1.11;
-	letter-spacing: normal;
+	line-height: 1.15;
+	letter-spacing: -0.01em;
 }
 .content-page h2 {
-	margin: 1.7em 0 0.55em;
-	font-size: 1.85rem;
-	line-height: 1.22;
+	margin: 1.75em 0 0.55em;
+	font-size: 1.6rem;
+	line-height: 1.24;
 }
 .content-page h3 {
 	margin: 1.5em 0 0.45em;
-	font-size: 1.4rem;
-	line-height: 1.25;
+	font-size: 1.28rem;
+	line-height: 1.28;
+}
+.reader-meta {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 0.35em 1.25em;
+	margin-top: 0.55rem;
 }
 .reader-info,
 .page-tags {
 	display: flex;
 	flex-wrap: wrap;
-	gap: 0.3em 1em;
+	gap: 0.3em 0.9em;
 	padding: 0;
-	margin: 0.45rem 0;
+	margin: 0;
 	list-style: none;
-	font: 0.85rem/1.5 monospace;
-	color: #555;
+	font: 0.85rem/1.5 var(--reader-mono);
+	color: #5e6570;
+}
+#reader .page-tags a {
+	color: #3f4b5e;
+	text-decoration-color: rgb(63 75 94 / 45%);
+}
+#reader .page-tags a:visited {
+	color: #3f4b5e;
+}
+#reader .page-tags a:hover {
+	color: #14161a;
+	text-decoration-color: currentColor;
 }
 .reader-document > header {
-	padding-bottom: 0.8rem;
-	border-bottom: 1px solid #888;
+	padding-bottom: 0.85rem;
+	border-bottom: 1px solid #d8dce2;
+}
+.reader-document > header h1 {
+	margin-bottom: 0;
+}
+.reader-content > h1:first-child {
+	padding-bottom: 0.75rem;
+	margin-bottom: 1.35rem;
+	border-bottom: 1px solid #d8dce2;
 }
 .reader-content {
 	overflow-wrap: anywhere;
@@ -333,19 +409,45 @@ body.editing {
 		inset-block: 0;
 		inset-inline-start: calc(100% + var(--outline-gap));
 		width: min(18rem, calc((100vw - 42rem) / 2 - var(--outline-gap) - 1rem));
-		font: 0.85rem/1.55 monospace;
+		font: 0.82rem/1.6 var(--reader-mono);
 		overflow-wrap: anywhere;
 	}
 	.reader-outline nav {
 		position: sticky;
-		top: 1rem;
-		max-height: calc(100vh - 2rem);
+		top: 1.25rem;
+		max-height: calc(100vh - 2.5rem);
 		overflow: auto;
+	}
+	#reader .reader-outline a {
+		display: block;
+		color: #6b7280;
+		text-decoration: none;
+		border-radius: 2px;
+	}
+	#reader .reader-outline a:visited {
+		color: #6b7280;
+	}
+	#reader .reader-outline a:hover {
+		color: #14161a;
+		text-decoration: underline;
+		text-decoration-color: rgb(20 22 26 / 35%);
+		text-decoration-thickness: 1px;
+	}
+	#reader .reader-outline a.current {
+		color: #14161a;
+		font-weight: 600;
+	}
+	#reader .reader-outline .outline-top {
+		margin-bottom: 0.35em;
+		color: #777e89;
 	}
 	.reader-outline ul {
 		margin: 0;
 		padding: 0;
 		list-style: none;
+	}
+	.reader-outline li {
+		margin: 0.12em 0;
 	}
 	.reader-outline ul ul {
 		padding-inline-start: 1em;
@@ -354,22 +456,39 @@ body.editing {
 .reader-content p {
 	margin: 0 0 1.25em;
 }
+.reader-content ul,
+.reader-content ol {
+	padding-left: 1.4em;
+	margin: 0 0 1.25em;
+}
+.reader-content li {
+	margin: 0.25em 0;
+}
 .reader-content blockquote {
 	margin: 1.25em 0;
 	padding-left: 1em;
-	border-left: 2px solid #aaa;
+	border-left: 2px solid #c8ccd2;
+	color: #464c56;
 }
 .reader-content code {
-	font: 0.85em/1.55 monospace;
+	font: 0.85em/1.55 var(--reader-mono);
+	padding: 0.08em 0.3em;
+	background: #f3f4f6;
+	border-radius: 3px;
 }
 .reader-content pre {
 	overflow-x: auto;
-	padding: 0.9em 1.1em;
-	background: #f6f6f6;
-	border: 1px solid #aaa;
+	padding: 0.95em 1.15em;
+	background: #f6f7f9;
+	border: 1px solid #d8dce2;
 	border-radius: 4px;
-	line-height: 1.45;
+	line-height: 1.48;
 	tab-size: 4;
+}
+.reader-content pre code {
+	padding: 0;
+	background: transparent;
+	border-radius: 0;
 }
 .reader-content .chroma :is(.c, .c1, .cm) {
 	color: #536656;
@@ -445,7 +564,6 @@ body.editing {
 		clip-path: inset(50%);
 	}
 	.directory-index tbody tr {
-		position: relative;
 		display: grid;
 		grid-template-columns: minmax(0, 1fr) auto;
 		align-content: center;
@@ -453,12 +571,6 @@ body.editing {
 		min-height: 44px;
 		padding: 0.45em 0;
 		border-bottom: 1px solid #e4e4e4;
-	}
-	/* Keep one native link per entry, with its icon and metadata inside the hit area. */
-	.directory-index td.file-icon a::after {
-		content: '';
-		position: absolute;
-		inset: 0;
 	}
 	.directory-index td.file-icon {
 		grid-column: 1 / -1;
@@ -529,7 +641,7 @@ body.editing {
 	}
 }
 
-/* A stationary phosphor texture belongs only to the login terminal. */
+/* The login terminal and guest shell share Neovim's dark obsidian palette. */
 #boot-screen[open] {
 	position: fixed;
 	inset: 0;
@@ -542,12 +654,13 @@ body.editing {
 	margin: 0;
 	border: 0;
 	outline: none;
-	background: #111614;
-	color: #dcdfd6;
+	color-scheme: dark;
+	background: var(--nvim-bg);
+	color: var(--nvim-fg);
 	overflow: hidden;
 }
 #boot-screen::backdrop {
-	background: #111614;
+	background: var(--nvim-bg);
 }
 .crt-glass {
 	box-sizing: border-box;
@@ -555,8 +668,8 @@ body.editing {
 	display: flex;
 	flex-direction: column;
 	background:
-		repeating-linear-gradient(transparent 0 2px, #0209060d 2px 3px),
-		radial-gradient(ellipse at 45% 37%, #19201c, #111614 84%);
+		repeating-linear-gradient(transparent 0 2px, rgb(255 255 255 / 1.5%) 2px 3px),
+		radial-gradient(ellipse at 45% 37%, #121419, var(--nvim-bg) 82%);
 }
 .crt-glass,
 #shell {
@@ -569,7 +682,8 @@ body.editing {
 }
 .shell-prompt,
 #shell-prompt {
-	color: #a3b6a9;
+	font-style: normal;
+	color: var(--nvim-prompt);
 }
 #shell {
 	position: fixed;
@@ -579,14 +693,30 @@ body.editing {
 	overflow: auto;
 	overscroll-behavior: contain;
 	color-scheme: dark;
-	color: #e7e5dc;
-	background: #0b0c0e;
+	color: var(--nvim-fg);
+	background: var(--nvim-bg);
+}
+#shell ::selection,
+#boot-screen ::selection {
+	background: var(--nvim-selection);
+	color: var(--nvim-fg-bright);
 }
 #shell-output {
 	margin: 0;
 	font: inherit;
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;
+}
+#shell-output .shell-muted {
+	color: var(--nvim-muted);
+}
+#shell-output .shell-error {
+	color: var(--nvim-error);
+}
+#shell-output .shell-dir {
+	font-style: normal;
+	font-weight: 600;
+	color: var(--nvim-fg-bright);
 }
 .shell-exit-code {
 	position: fixed;
@@ -596,7 +726,16 @@ body.editing {
 	place-items: center;
 	overflow: hidden;
 	background: #07100c;
-	color: #d6f1de;
+	color: #ddf8e6;
+}
+.shell-exit-code::after {
+	content: '';
+	position: absolute;
+	inset: 0;
+	pointer-events: none;
+	background:
+		repeating-linear-gradient(transparent 0 2px, rgb(0 0 0 / 16%) 2px 3px),
+		radial-gradient(ellipse at center, transparent 42%, rgb(2 8 5 / 62%) 100%);
 }
 .shell-exit-code canvas {
 	position: absolute;
@@ -617,26 +756,49 @@ dialog.shell-exit-code {
 }
 .shell-exit-panel {
 	position: relative;
+	z-index: 1;
 	display: grid;
 	justify-items: center;
-	gap: 0.6em;
-	padding: 0.8em 1.25em;
+	gap: 0.9em;
+	padding: 1.35em 2.1em;
 	text-align: center;
-	background: #07100cec;
+	background: rgb(7 16 12 / 86%);
+	border: 1px solid rgb(110 215 150 / 28%);
+	border-radius: 6px;
+	box-shadow:
+		0 0 36px rgb(35 160 88 / 20%),
+		0 18px 48px rgb(0 0 0 / 65%);
+	backdrop-filter: blur(5px);
+}
+.shell-exit-message {
+	letter-spacing: 0.02em;
+	text-shadow: 0 0 14px rgb(92 224 142 / 35%);
 }
 .shell-restart {
-	min-height: 2.75em;
-	padding: 0.3em 0.9em;
-	border: 0;
-	background: transparent;
-	color: #add5c9;
+	min-height: 2.5em;
+	padding: 0.35em 1.15em;
+	border: 1px solid rgb(125 224 162 / 42%);
+	border-radius: 4px;
+	background: rgb(22 52 36 / 38%);
+	color: #b8f2cd;
 	font: inherit;
-	text-decoration: underline;
+	text-decoration: none;
 	cursor: pointer;
+	transition:
+		background-color 140ms ease,
+		border-color 140ms ease,
+		color 140ms ease,
+		box-shadow 140ms ease;
+}
+.shell-restart:hover {
+	background: rgb(38 92 60 / 55%);
+	border-color: rgb(156 242 188 / 78%);
+	color: #ecfff2;
+	box-shadow: 0 0 16px rgb(80 218 134 / 26%);
 }
 .shell-restart:focus-visible {
-	outline: 1px solid currentColor;
-	outline-offset: 2px;
+	outline: 2px solid rgb(140 240 175 / 72%);
+	outline-offset: 3px;
 }
 .shell-line:not([hidden]) {
 	display: flex;
@@ -656,12 +818,12 @@ dialog.shell-exit-code {
 	border-radius: 0;
 	outline: 0;
 	color: inherit;
-	caret-color: #e8b875;
+	caret-color: var(--nvim-accent);
 	background: transparent;
 	font: inherit;
 }
 #last-login {
-	color: #bec9bf;
+	color: var(--nvim-muted);
 }
 .command-line {
 	white-space: pre-wrap;
@@ -680,7 +842,7 @@ dialog.shell-exit-code {
 	vertical-align: -0.12em;
 	width: 0.53em;
 	height: 0.98em;
-	background: #b8c7b8;
+	background: var(--nvim-accent);
 	animation: phosphor-cursor 1.4s step-end infinite;
 }
 @keyframes phosphor-cursor {
@@ -702,11 +864,14 @@ dialog.shell-exit-code {
 }
 #boot-state:not(.sr-only) {
 	margin: 1rem 0 auto;
-	color: #c6d9af;
+	color: var(--nvim-accent);
 }
 @media (prefers-reduced-motion: reduce) {
 	.typing::after {
 		animation: none;
+	}
+	.shell-restart {
+		transition: none;
 	}
 }
 .nvim-grid [aria-hidden='true'] > div > span {
@@ -716,7 +881,8 @@ dialog.shell-exit-code {
 }
 .nvim-grid[data-mode^='normal'] :is(.nvim-link, .nvim-tag, .nvim-tree-entry),
 .nvim-grid[data-mode^='normal'] div:has(> .nvim-tree-entry) > .nvim-tree-space,
-.nvim-grid .nvim-action {
+.nvim-grid .nvim-action,
+.nvim-grid .nvim-picker-preview {
 	cursor: pointer;
 }
 @media (hover: hover) {
@@ -724,7 +890,8 @@ dialog.shell-exit-code {
 	.nvim-grid[data-mode^='normal']
 		div:has(> .nvim-tree-entry):has(> :is(.nvim-tree-space, .nvim-tree-entry):hover)
 		> :is(.nvim-tree-entry, .nvim-tree-space),
-	.nvim-grid .nvim-action:hover {
+	.nvim-grid div:has(> .nvim-picker-entry:hover) > .nvim-picker-entry,
+	.nvim-grid .nvim-action:not(.nvim-picker-entry):hover {
 		box-shadow: inset 0 0 0 2em rgb(212 218 230 / 13%);
 	}
 }

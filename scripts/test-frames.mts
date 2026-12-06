@@ -95,14 +95,20 @@ async function headerKeepsItsRows({ lua }: Editor) {
 async function wideLayout({ page, lua }: Editor) {
 	// Between headers with and without a row of details, in both directions.
 	for (const article of [sparse, z, home, sparse]) {
-		const frames = await watchFrames(page, [article.title, article.opening, article.section]);
+		const frames = await watchFrames(page, [
+			article.title,
+			article.opening,
+			'↑ Top',
+			article.section,
+		]);
 		await press(page, article.entry);
 		await onScreen(page, article.opening);
 		const shown = (await frames()).filter(([, opening]) => opening >= 0);
 		assert.equal(shown.length, 1, `${article.entry} moved after it appeared: ${shown.join(' | ')}`);
-		const [[title, opening, section]] = shown;
+		const [[title, opening, topRow, section]] = shown;
 		assert.ok(title >= 0 && title < opening, 'The header appears with the text');
-		assert.equal(section, opening, 'The outline starts level with the first row of prose');
+		assert.equal(topRow, opening, 'The top-of-page link starts level with the first row of prose');
+		assert.equal(section, opening + 1, 'The first heading sits right below the top-of-page link');
 	}
 	// The last heading is too close to EOF to sit at the top. Every painted
 	// frame of a jump should already put it at its bounded position.

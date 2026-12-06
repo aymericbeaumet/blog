@@ -34,15 +34,15 @@ const interactions = new Map([
 ]);
 function interactionClass(url: string, groups: { ui_name?: string; hi_name?: string }[]) {
 	if (url.startsWith('~aymeric/')) return 'nvim-tree-entry';
-	if (url.startsWith('telescope:')) return 'nvim-action';
-	if (url) return 'nvim-link';
+	if (url.startsWith('telescope:')) return 'nvim-action nvim-picker-entry';
 	for (let i = groups.length - 1; i >= 0; i--) {
 		const group = groups[i];
 		const tag = group.hi_name?.match(/^BlogTag(\d+)$/);
-		if (tag) return 'nvim-tag tag-' + tag[1];
+		if (tag) return (url ? 'nvim-link ' : '') + 'nvim-tag tag-' + tag[1];
 		const name = interactions.get(group.hi_name ?? '') || interactions.get(group.ui_name ?? '');
 		if (name) return name;
 	}
+	if (url) return 'nvim-link';
 	return '';
 }
 interface GridCalls {
@@ -94,7 +94,7 @@ export function createGrid(
 
 	const highlights = new Map<
 		number,
-		{ css: string; url: string; interaction: string; section: string }
+		{ css: string; url: string; interaction: string; section: string; preview: boolean }
 	>();
 	type RenderedSpan = {
 		element: HTMLSpanElement;
@@ -247,6 +247,7 @@ export function createGrid(
 			previousCursor = false,
 			textRun = '';
 		let treePath = '';
+		let pickerEntry = '';
 		function writeSpan(
 			id: number,
 			cursor: boolean,
@@ -262,6 +263,17 @@ export function createGrid(
 					: undefined;
 			const inset = next?.interaction === 'nvim-tree-entry';
 			if (inset) attrs = next;
+			// Separate the explorer's vertical divider from adjacent blank WinSeparator cells.
+			if (!wrapPadding && attrs?.interaction === 'nvim-divider' && text !== '▏') {
+				const bar = text.indexOf('▏');
+				if (bar >= 0) {
+					if (bar > 0) writeSpan(id, cursor, text.slice(0, bar), start, start + bar, true);
+					writeSpan(id, cursor, '▏', start + bar, start + bar + 1);
+					if (bar + 1 < text.length)
+						writeSpan(id, cursor, text.slice(bar + 1), start + bar + 1, end, true);
+					return;
+				}
+			}
 			// Neovim stretches a breakable space to the window edge. Keep those
 			// cells outside the link's hit area and the heading's highlight.
 			if (
@@ -296,9 +308,20 @@ export function createGrid(
 				interaction = 'nvim-tree-space';
 			}
 			treePath = interaction === 'nvim-tree-entry' || interaction === 'nvim-tree-space' ? url : '';
+			// Telescope activates each result across its full row up to the right frame.
+			if (pickerEntry && !interaction && !text.trim()) {
+				url = pickerEntry;
+				interaction = 'nvim-action nvim-picker-entry';
+			}
+			pickerEntry = url.startsWith('telescope:') ? url : '';
 			if (interaction === 'nvim-divider' && text !== '▏') {
 				interaction = /^▔+$/.test(text) ? 'nvim-row-divider' : '';
 			}
+			const className = attrs?.preview
+				? interaction
+					? interaction + ' nvim-picker-preview'
+					: 'nvim-picker-preview'
+				: interaction;
 			let span = spans[index++];
 			if (!span) {
 				const element = document.createElement('span');
@@ -312,7 +335,7 @@ export function createGrid(
 				span.element.style.cssText = css;
 				span.css = css;
 			}
-			if (span.element.className !== interaction) span.element.className = interaction;
+			if (span.element.className !== className) span.element.className = className;
 			const section = wrapPadding ? '' : (attrs?.section ?? '');
 			if (span.section !== section) {
 				if (flashedSections.has(section) || flashedSections.has(span.section))
@@ -452,10 +475,18 @@ export function createGrid(
 							imageSlots.set(args[0], args[1].foreground & 0xffff);
 						else imageSlots.delete(args[0]);
 						const url = args[1].url ?? '';
-						const interaction = interactionClass(url, args[3] ?? []);
-						const target = args[3]?.find((group) => group.hi_name?.startsWith('BlogSectionTarget'));
+						const groups = args[3] ?? [];
+						const interaction = interactionClass(url, groups);
+						const preview = groups.some((group) => group.hi_name === 'BlogPickerPreview');
+						const target = groups.find((group) => group.hi_name?.startsWith('BlogSectionTarget'));
 						const section = target?.hi_name ?? (url.startsWith('#') ? url : '');
-						highlights.set(args[0], { css: highlight(args[1]), url, interaction, section });
+						highlights.set(args[0], {
+							css: highlight(args[1]),
+							url,
+							interaction,
+							section,
+							preview,
+						});
 						break;
 					}
 					case 'mode_change':

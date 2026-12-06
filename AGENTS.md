@@ -23,14 +23,16 @@
   frame. Change the windows around the text inside `compose` from
   `src/nvim/markdown.lua`, register rows that arrive later with `before_paint`,
   and record the frames of a new navigation path as `scripts/test-frames.mts`
-  does. Center the prose between the explorer divider and the first column of
-  outline links. Use the viewport edge on either side that has no sidebar. Keep
-  the outline in place through Insert mode. After dragging the divider, check
-  that the rendered title and first paragraph start in the same column at both
-  width limits. Neovim can flush `grid_resize` before sending replacement rows.
-  Keep the previous frame at its original cell size until those rows are ready
-  to paint. Set Markdown window options when a document enters a window, since
-  warmed buffers were read in a temporary one.
+  does. By default, center the rendered Markdown column on the full page,
+  independent of the explorer and the right outline; once the visitor resizes
+  the explorer, fall back to centering the prose between the divider and the
+  first column of outline links (or the viewport edge). Keep the outline (with
+  its top-of-page link above the first heading) in place through Insert mode.
+  After dragging the divider, check that the rendered title and first paragraph
+  start in the same column at both width limits. Neovim can flush `grid_resize`
+  before sending replacement rows. Keep the previous frame at its original cell
+  size until those rows are ready to paint. Set Markdown window options when a
+  document enters a window, since warmed buffers were read in a temporary one.
 - Most visitors use a mouse. In a picker, moving the pointer selects and one
   press opens. Drop the rest of a double click, which would reach whatever that
   press opened or uncovered. Neovim takes keys ahead of a request it has yet to
