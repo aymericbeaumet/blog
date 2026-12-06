@@ -322,15 +322,30 @@ export function createGrid(
 					? interaction + ' nvim-picker-preview'
 					: 'nvim-picker-preview'
 				: interaction;
-			let span = spans[index++];
-			if (!span) {
-				const element = document.createElement('span');
-				const textNode = document.createTextNode('');
-				element.append(textNode);
-				node.append(element);
-				span = { element, text: textNode, css: '', url: '', section: '' };
-				spans.push(span);
+			// Keep interactive spans tied to their DOM node when earlier runs on the row
+			// appear or disappear, so hover, tooltips, flashes, and clicks never drift.
+			let span = spans[index];
+			if (!span || span.url !== url || span.element.className !== className) {
+				const match = spans.findIndex(
+					(candidate, candidateIndex) =>
+						candidateIndex >= index &&
+						candidate.url === url &&
+						candidate.element.className === className,
+				);
+				if (match >= 0) {
+					[span] = spans.splice(match, 1);
+					spans.splice(index, 0, span);
+					node.insertBefore(span.element, spans[index + 1]?.element ?? null);
+				} else {
+					const element = document.createElement('span');
+					const textNode = document.createTextNode('');
+					element.append(textNode);
+					node.insertBefore(element, span?.element ?? null);
+					span = { element, text: textNode, css: '', url: '', section: '' };
+					spans.splice(index, 0, span);
+				}
 			}
+			index++;
 			if (span.css !== css) {
 				span.element.style.cssText = css;
 				span.css = css;

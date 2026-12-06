@@ -195,11 +195,21 @@ export async function testMarkdown(browser: Browser, base: string) {
 		await page.setViewportSize({ width: 1620, height: 900 });
 		await expectArticleCentered(page);
 		await expect.poll(outlineRow).toBe(initialRow);
-		await outlineLink.click();
-		await page.waitForURL('**/README.md#get-in-touch');
-		await expect.poll(() => lua("return vim.fn.getline('.')")).toBe('## Get in touch');
-		await topLink.click();
-		await page.waitForURL((url) => url.pathname === '/README.md' && !url.hash);
+		const topNode = await topLink.elementHandle();
+		try {
+			await outlineLink.click();
+			await page.waitForURL('**/README.md#get-in-touch');
+			await expect.poll(() => lua("return vim.fn.getline('.')")).toBe('## Get in touch');
+			await topLink.click();
+			await page.waitForURL((url) => url.pathname === '/README.md' && !url.hash);
+			assert.equal(
+				await topLink.evaluate((el, before) => el === before, topNode),
+				true,
+				'The outline link keeps its DOM node when prose spans on the same row change.',
+			);
+		} finally {
+			await topNode?.dispose();
+		}
 		await expect
 			.poll(() => lua<number>('return vim.fn.winsaveview().topline'))
 			.toBeLessThanOrEqual(3);
